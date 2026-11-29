@@ -16,14 +16,14 @@ export const propostaInclude = {
 }
 
 export const propostaPdfInclude = {
-  usuario: { select: { id: true, nome: true, email: true, cargo: true } },
+  usuarioId: { select: { id: true, nome: true, email: true, cargo: true } },
   negocio: {
     include: {
       lead: {
         select: { nome: true, empresa: true, email: true, telefone: true, cidade: true },
       },
       etapaFunil: { select: { nome: true } },
-      usuario: { select: { nome: true } },
+      usuarioId: { select: { nome: true } },
     },
   },
 }
