@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react'
 import { Edit, Plus, Search, Trash2 } from 'lucide-react'
 import Header from '../components/layout/Header'
 import { deleteUsuario, fetchUsuarios } from '../services/usuariosService'
+import { resolveMediaUrl } from '../config/api'
 import {defaultAvatarPath} from "../assets/assetsConfig";
 
 function Usuarios({ setScreen, onNewUsuario, onEditUsuario }) {
@@ -94,7 +95,7 @@ function Usuarios({ setScreen, onNewUsuario, onEditUsuario }) {
                   <tr key={usuario.id}>
                     <td>
                       <span className="avatar">
-                        <img src={usuario.avatarUrl || defaultAvatarPath} alt={`Avatar de ${usuario.nome}`} />
+                        <img src={resolveMediaUrl(usuario.avatarUrl) || defaultAvatarPath} alt={`Avatar de ${usuario.nome}`} />
                       </span>
                     </td>
                     <td>{usuario.nome}</td>

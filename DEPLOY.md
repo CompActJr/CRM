@@ -1,63 +1,96 @@
-# CRM Compact.Jr — Guia de Deploy
+# CRM Compact.Jr — Guia de Deploy em Servidor Único
 
-Documento de implantação do **CRM Compact.Jr** (Projeto Integrador). Repositório: [github.com/PabloAntonioCorrea/CRM_Projeto-Integrador](https://github.com/PabloAntonioCorrea/CRM_Projeto-Integrador.git).
+Documento de implantação completa do **CRM Compact.Jr** em servidor próprio (Frontend, API, PostgreSQL, fotos e arquivos em um único host).
 
-## Visão geral
+## Arquitetura
 
-| Componente | Tecnologia | Porta padrão |
-|------------|------------|--------------|
-| Frontend | React + Vite + Nginx | 8080 |
-| API | Node.js + Express + Prisma | 3333 |
-| Banco | PostgreSQL (Supabase / AWS RDS) | 5432 / 6543 |
+| Componente | Tecnologia | Observação |
+|---|---|---|
+| Proxy / TLS | Caddy 2 (ou Nginx no host) | Termina HTTPS (`80`/`443`) no domínio |
+| Frontend | React + Vite + Nginx | Proxy `/api` → `api:3333` e serve `/uploads/avatars` |
+| API | Node.js + Express + Prisma | Auth JWT (`HttpOnly` cookie), Playwright (Termômetro), uploads |
+| Banco | PostgreSQL 17 (`postgres_data`) | Rede interna Docker, sem porta pública |
+| Arquivos | Volume `uploads_data` | `avatars/` públicos (15 MB) e `arquivos/` privados (25 MB) |
 
-## Pré-requisitos
+---
 
-- [Docker Desktop](https://www.docker.com/products/docker-desktop/) (Windows/macOS) ou Docker Engine + Docker Compose (Linux)
-- Git (para clonar o repositório)
+## 1. Pré-requisitos no servidor
 
-## Deploy com Docker Compose (recomendado)
+- Linux (Ubuntu/Debian/Fedora) com Docker Engine + Docker Compose v2
+- DNS do domínio (ex.: `crm.seudominio.com.br`) apontando para o IP do servidor
+- Firewall liberando apenas portas `22` (SSH), `80` (HTTP) e `443` (HTTPS)
+- Recomendado: **mínimo 2 GB RAM (ideal 4 GB)** + **2 GB de swap**, devido ao Chromium usado pelo job do Termômetro MEJ
 
-### 1. Clonar o repositório
+---
 
-```powershell
+## 2. Configuração inicial
+
+```bash
 git clone https://github.com/PabloAntonioCorrea/CRM_Projeto-Integrador.git
 cd CRM_Projeto-Integrador
+cp .env.example .env
 ```
 
-### 2. Configurar variáveis de ambiente
+Gere um segredo JWT forte e ajuste o `.env`:
 
-Copie o arquivo de exemplo na raiz do projeto:
-
-```powershell
-Copy-Item .env.example .env
+```bash
+openssl rand -hex 32
 ```
 
-Variáveis disponíveis:
+Campos principais no `.env`:
 
 | Variável | Descrição | Exemplo |
-|----------|-----------|---------|
-| `DATABASE_URL` | String de Conexão com Pooling (porta 6543) | `postgresql://user:pass@host:6543/postgres?pgbouncer=true` |
-| `DIRECT_URL` | String de Conexão Direta (porta 5432) | `postgresql://user:pass@host:5432/postgres` |
-| `VITE_API_URL` | URL da API usada no build do frontend | `http://localhost:3333` |
+|---|---|---|
+| `POSTGRES_PASSWORD` | Senha do PostgreSQL local | `senha-forte-aqui` |
+| `JWT_SECRET` | Segredo para assinar tokens JWT | saída do `openssl rand -hex 32` |
+| `DOMAIN` | Domínio público do CRM | `crm.seudominio.com.br` |
+| `FRONTEND_BIND` | Bind do Nginx do frontend | `127.0.0.1:8080` (atrás do Caddy/Nginx) ou `8080` |
+| `VITE_API_URL` | Base da API no build do frontend | `/api` |
+| `CORS_ORIGIN` | Origem permitida | `https://crm.seudominio.com.br` |
+| `MAX_AVATAR_SIZE_MB` | Limite para fotos de perfil | `15` |
+| `MAX_FILE_SIZE_MB` | Limite para arquivos (`.pdf`, `.txt`, `.docx`) | `25` |
 
-### 3. Subir os serviços
+---
 
-```powershell
-docker compose up --build -d
+## 3. Subir em produção com HTTPS automático (Caddy)
+
+```bash
+docker compose --profile https up -d --build
 ```
 
-O compose iniciará os serviços:
-1. **api** — Backend Node; sincroniza o schema PostgreSQL (`npx prisma db push`) e executa a carga inicial automática se o banco estiver limpo.
-2. **frontend** — React compilado e servido via Nginx na porta `8080`.
+O container `api` executa automaticamente `npx prisma migrate deploy` e `node prisma/ensureSeed.js` na inicialização.
 
-### 4. Acessar a aplicação
+- **Aplicação:** `https://crm.seudominio.com.br`
+- **Healthcheck via proxy:** `https://crm.seudominio.com.br/api/health`
 
-- **Frontend:** http://localhost:8080
-- **API Health:** http://localhost:3333/health
+> Caso já utilize **Nginx no host** (em vez do container Caddy), suba sem o profile (`docker compose up -d --build`) e configure o vhost do host fazendo `proxy_pass http://127.0.0.1:8080;` com `client_max_body_size 30M;` e repasse de `X-Forwarded-Proto $scheme`.
 
-### Usuário administrador padrão
-
-Após a primeira execução do container `api`:
+### Usuário administrador padrão (instalação limpa)
 
 - **E-mail:** `admin@empresa.com`
-- **Senha:** `123456`
+- **Senha:** `123456` *(altere imediatamente após o primeiro acesso)*
+
+---
+
+## 4. Migrar banco e fotos existentes do Supabase
+
+Se você já possui dados e fotos de perfil no Supabase:
+
+```bash
+chmod +x scripts/migrate-from-supabase.sh scripts/backup-crm.sh
+SUPABASE_DIRECT_URL="postgresql://postgres.<ref>:<senha>@aws-0-sa-east-1.pooler.supabase.com:5432/postgres" \
+  ./scripts/migrate-from-supabase.sh
+docker compose --profile https up -d --build
+```
+
+O script exporta o schema `public` do Supabase, restaura no Postgres local, alinha o histórico de migrations do Prisma e baixa as fotos do Supabase Storage para `/app/uploads/avatars/`, atualizando `usuario.avatar_url`.
+
+---
+
+## 5. Backups automáticos (banco + uploads)
+
+Agende no `crontab -e` do servidor para rodar diariamente às 03:00 (e opcionalmente sincronize para nuvem externa via `rclone` definindo `RCLONE_REMOTE`):
+
+```cron
+0 3 * * * /caminho/para/CRM/scripts/backup-crm.sh >> /var/log/crm-backup.log 2>&1
+```

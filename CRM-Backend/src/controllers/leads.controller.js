@@ -51,7 +51,7 @@ export const mudarEtapa = async (request, response, next) => {
     const lead = await leadsService.mudarEtapaLead(
       request.params.id,
       request.body,
-      request.headers['x-usuario-id']
+      request.user?.id
     )
     response.json(lead)
   } catch (error) {

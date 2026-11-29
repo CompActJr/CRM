@@ -3,7 +3,7 @@ import { ErrorMessages } from '../config/constants.js'
 import prisma from '../lib/prisma.js'
 import { assertCargoAtivo } from './cargos.service.js'
 import { mapUsuarioToResponse, parsePerfilAcesso } from '../utils/usuarioMapper.js'
-import { deleteAvatarFromSupabase, uploadAvatarToSupabase } from '../lib/supabaseStorage.js'
+import { deleteAvatarFile, saveAvatarFile } from '../lib/localStorage.js'
 
 const parseUsuarioId = (id) => {
   const parsed = Number(id)
@@ -216,19 +216,22 @@ export const updateUsuarioAvatar = async (idParam, file) => {
     throw error
   }
 
-  const extension = file.originalname?.split('.').pop() || 'png'
-  const filename = `avatar-u${existing.id}-${Date.now()}.${extension}`
+  const publicUrl = await saveAvatarFile(file.buffer, existing.id, file.mimetype)
 
-  const publicUrl = await uploadAvatarToSupabase(file.buffer, filename, file.mimetype)
-
-  if (existing.avatarUrl) {
-    await deleteAvatarFromSupabase(existing.avatarUrl)
+  let updated
+  try {
+    updated = await prisma.usuario.update({
+      where: { id },
+      data: { avatarUrl: publicUrl },
+    })
+  } catch (error) {
+    await deleteAvatarFile(publicUrl)
+    throw error
   }
 
-  const updated = await prisma.usuario.update({
-    where: { id },
-    data: { avatarUrl: publicUrl },
-  })
+  if (existing.avatarUrl) {
+    await deleteAvatarFile(existing.avatarUrl)
+  }
 
   return mapUsuarioToResponse(updated)
 }
@@ -248,14 +251,14 @@ export const deleteUsuarioAvatar = async (idParam) => {
     throw error
   }
 
-  if (existing.avatarUrl) {
-    await deleteAvatarFromSupabase(existing.avatarUrl)
-  }
-
   const updated = await prisma.usuario.update({
     where: { id },
     data: { avatarUrl: null },
   })
+
+  if (existing.avatarUrl) {
+    await deleteAvatarFile(existing.avatarUrl)
+  }
 
   return mapUsuarioToResponse(updated)
 }
