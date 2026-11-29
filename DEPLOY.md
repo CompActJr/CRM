@@ -87,9 +87,28 @@ O script exporta o schema `public` do Supabase, restaura no Postgres local, alin
 
 ---
 
-## 5. Backups automáticos (banco + uploads)
+## 5. Backups automáticos (banco + uploads para Google Drive)
 
-Agende no `crontab -e` do servidor para rodar diariamente às 03:00 (e opcionalmente sincronize para nuvem externa via `rclone` definindo `RCLONE_REMOTE`):
+O script `scripts/backup-crm.sh` gera o dump do PostgreSQL (`crm_db_*.dump`), compacta o volume `uploads_data` (`crm_uploads_*.tar.gz`), aplica retenção local (`RETENTION_DAYS`, padrão 14 dias) e sincroniza com o Google Drive se `RCLONE_REMOTE` estiver definido no `.env`.
+
+### Configurar o Google Drive no servidor (`rclone`)
+
+1. Instale o `rclone` no servidor (`curl https://rclone.org/install.sh | sudo bash`) e no seu computador pessoal.
+2. No servidor, rode `rclone config`, crie um remote chamado `gdrive`, escolha **Google Drive** (`drive`) e selecione **`n`** na pergunta sobre abrir navegador automático.
+3. No seu computador pessoal (com navegador), rode `rclone authorize "drive"`, faça login na conta Google e cole o token JSON gerado de volta no terminal do servidor.
+4. Teste a conexão no servidor:
+   ```bash
+   rclone lsd gdrive:
+   ```
+5. Adicione no `.env` do servidor (informe `RCLONE_CONFIG` caso o `cron` rode com outro usuário):
+   ```env
+   RCLONE_REMOTE=gdrive:backups/crm
+   RCLONE_CONFIG=/home/seu-usuario/.config/rclone/rclone.conf
+   ```
+
+### Agendar execução diária (`cron`)
+
+Agende no `crontab -e` do servidor para rodar diariamente às 03:00:
 
 ```cron
 0 3 * * * /caminho/para/CRM/scripts/backup-crm.sh >> /var/log/crm-backup.log 2>&1
