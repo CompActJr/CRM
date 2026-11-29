@@ -147,14 +147,17 @@ function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', current
     })
   }
 
-  const handleConfirmMudancaEtapa = async (interacao) => {
+  const handleConfirmMudancaEtapa = async (interacao, registrarHistoricoEtapa) => {
     if (!mudancaEtapaModal || !negocio) return
     setActionLoading(true)
     setStageError('')
     try {
       await updateNegocio(
         negocio.id,
-        buildUpdatePayload(negocio, mudancaEtapaModal.etapaFunilId)
+        {
+          ...buildUpdatePayload(negocio, mudancaEtapaModal.etapaFunilId),
+          registrarHistoricoEtapa,
+        }
       )
       const resolvedUserId =
         currentUser?.id ??
@@ -624,6 +627,7 @@ function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', current
           etapaOrigem={mudancaEtapaModal.etapaOrigem}
           etapaDestino={mudancaEtapaModal.etapaDestino}
           isLead={false}
+          allowHistoryCorrection
           onClose={() => setMudancaEtapaModal(null)}
           onConfirm={handleConfirmMudancaEtapa}
         />

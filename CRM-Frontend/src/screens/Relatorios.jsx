@@ -26,6 +26,12 @@ const formatPeriod = (periodo) => {
   return `${format(periodo.dataInicio)} a ${format(periodo.dataFim)}`
 }
 
+const isLeadFrioEmMapeamento = (item, limiteAlertaDias) => (
+  item.tipo === 'Lead'
+  && item.etapaAtual?.trim().toLocaleLowerCase('pt-BR') === 'mapeamento'
+  && (item.porEtapa?.Mapeamento?.dias ?? 0) >= limiteAlertaDias
+)
+
 const TipoMetaOptions = [
   { value: 'todos', label: 'Todas as metas' },
   { value: 'leads', label: 'Meta de Leads Mapeados' },
@@ -54,6 +60,7 @@ function Relatorios() {
   const [exporting, setExporting] = useState(false)
   const [exportFormat, setExportFormat] = useState('')
   const [error, setError] = useState('')
+  const [ordenacaoDetalhe, setOrdenacaoDetalhe] = useState('estagnados')
 
   useEffect(() => {
     fetchUsuariosOpcoes().then(setUsuarios).catch(() => setUsuarios([]))
@@ -139,6 +146,17 @@ function Relatorios() {
   const mostrarEstatisticasComerciais = relatorio?.visualizacaoPerdas !== 'apenas_perdas'
   const mostrarEstatisticasPerdas = relatorio?.visualizacaoPerdas !== 'sem_perdas'
   const maiorQuantidadePerdas = Math.max(1, ...(relatorio?.perdasPorPeriodo || []).map((item) => item.quantidade))
+  const detalhesOrdenados = useMemo(() => {
+    const detalhes = [...(relatorio?.detalhesPorItem ?? [])]
+    const compareTotal = (a, b) => (b.totalDias ?? -1) - (a.totalDias ?? -1)
+    if (ordenacaoDetalhe === 'total') return detalhes.sort(compareTotal)
+    if (ordenacaoDetalhe === 'parado') {
+      return detalhes.sort((a, b) => (b.paradoDias ?? -1) - (a.paradoDias ?? -1) || compareTotal(a, b))
+    }
+    return detalhes.sort((a, b) => Number(b.estagnado) - Number(a.estagnado)
+      || (b.paradoDias ?? -1) - (a.paradoDias ?? -1)
+      || compareTotal(a, b))
+  }, [relatorio?.detalhesPorItem, ordenacaoDetalhe])
 
   return (
     <>
@@ -345,18 +363,107 @@ function Relatorios() {
             </section>
           )}
 
-          {mostrarEstatisticasComerciais && <section className="gridTwo reportDetailsGrid">
-            <div className="panel">
-              <h2>Tempo médio por etapa</h2>
+          {mostrarEstatisticasComerciais && <>
+            <section className="panel reportLossStats reportBottleneckPanel">
+              <div className="reportLossStatsHeader">
+                <div>
+                  <h2>Análise de gargalos por etapa</h2>
+                  <p>Tempo de passagens concluídas, itens ainda na etapa, avanço e perdas no período.</p>
+                </div>
+                {relatorio.etapaGargalo && <span className="reportBottleneckBadge">Gargalo: {relatorio.etapaGargalo}</span>}
+              </div>
+              <p className="reportBottleneckHint">
+                Volume soma os itens concluídos no período aos que estão na etapa hoje. Tempos concluídos, avanços e perdas consideram movimentações no período; permanências abertas refletem o pipeline atual. Alerta a partir de {relatorio.limiteAlertaDias ?? 7} dias; sem histórico aparece como —.
+              </p>
               {relatorio.tempoMedioPorEtapa?.length ? (
-                <div className="stageList">
-                  {relatorio.tempoMedioPorEtapa.map((item) => (
-                    <div className="stageRow" key={item.etapa}><span>{item.etapa}</span><strong>{item.diasMedio} dias</strong></div>
-                  ))}
+                <div className="reportLossTableWrap">
+                  <table className="reportLossTable reportBottleneckTable">
+                    <thead><tr>
+                      <th>Etapa</th><th>Volume</th><th>Concluídos período</th><th>Funil hoje</th>
+                      <th>Média</th><th>Mediana</th><th>Máximo</th><th>Média parado</th><th>Mediana parada</th><th>Máx. parado</th>
+                      <th>≥ {relatorio.limiteAlertaDias ?? 7} dias</th><th>Avanço (n / %)</th><th>Perda (n / %)</th>
+                    </tr></thead>
+                    <tbody>
+                      {relatorio.tempoMedioPorEtapa.map((item) => (
+                        <tr key={item.etapa} className={item.gargalo ? 'reportBottleneckRow' : undefined}>
+                          <th scope="row">
+                            {item.etapa}
+                            {item.gargalo && <span className="reportBottleneckTag">Gargalo</span>}
+                          </th>
+                          <td>{item.volume}</td>
+                          <td>{item.concluidas}</td>
+                          <td>{item.permanecemNelaHoje}</td>
+                          <td>{item.tempoMedioFormatado}</td>
+                          <td>{item.tempoMedianoFormatado}</td>
+                          <td>{item.tempoMaximoFormatado}</td>
+                          <td>{item.tempoMedioParadoFormatado}</td>
+                          <td>{item.tempoMedianoParadoFormatado}</td>
+                          <td>{item.tempoMaximoParadoFormatado}</td>
+                          <td>{item.estagnados}</td>
+                          <td>{item.avancaram} / {item.taxaAvanco === null ? '—' : `${item.taxaAvanco}%`}</td>
+                          <td>{item.perdidos} / {item.taxaPerda === null ? '—' : `${item.taxaPerda}%`}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
               ) : <p className="tableMessage">Não há etapas para exibir.</p>}
-            </div>
+            </section>
 
+            <section className="panel reportLossStats reportDrilldownPanel">
+              <div className="reportLossStatsHeader">
+                <div>
+                  <h2>Tempo por lead e negócio</h2>
+                  <p>Negócios incluem também o histórico anterior do lead. Use a ordenação para localizar os itens mais lentos ou estagnados.</p>
+                </div>
+                <label className="reportSortControl">
+                  <span>Ordenar por</span>
+                  <select value={ordenacaoDetalhe} onChange={(event) => setOrdenacaoDetalhe(event.target.value)}>
+                    <option value="estagnados">Estagnados primeiro</option>
+                    <option value="parado">Maior tempo parado</option>
+                    <option value="total">Maior tempo total</option>
+                  </select>
+                </label>
+              </div>
+              {detalhesOrdenados.length ? (
+                <div className="reportLossTableWrap reportDrilldownTableWrap">
+                  <table className="reportLossTable reportDrilldownTable">
+                    <thead><tr>
+                      <th>Tipo / item</th><th>Etapa atual</th><th>Tempo total</th><th>Tempo parado</th>
+                      {(relatorio.tempoMedioPorEtapa ?? []).map((item) => <th key={item.etapa}>{item.etapa}</th>)}
+                    </tr></thead>
+                    <tbody>
+                      {detalhesOrdenados.map((item) => {
+                        const leadFrioEmMapeamento = isLeadFrioEmMapeamento(item, relatorio.limiteAlertaDias ?? 7)
+                        return (
+                          <tr key={`${item.tipo}-${item.id}`}>
+                            <th scope="row">
+                              <span className="reportDrilldownItemMeta">
+                                <span className="reportDrilldownType">{item.tipo}</span>
+                                {leadFrioEmMapeamento && <span className="reportColdLeadCard">Frio</span>}
+                              </span>
+                              {item.nome}
+                            </th>
+                            <td>{item.etapaAtual}</td>
+                            <td>{item.totalFormatado}</td>
+                            <td title={item.etapaParada ? `Parado em ${item.etapaParada}` : undefined}>
+                              {item.paradoFormatado}
+                            </td>
+                            {(relatorio.tempoMedioPorEtapa ?? []).map((etapa) => (
+                              <td key={etapa.etapa} className={item.porEtapa?.[etapa.etapa]?.atual ? 'reportCurrentStageCell' : undefined}>
+                                {item.porEtapa?.[etapa.etapa]?.formatado ?? '—'}
+                              </td>
+                            ))}
+                          </tr>
+                        )
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+              ) : <p className="tableMessage">Nenhum lead ou negócio encontrado no período selecionado.</p>}
+            </section>
+
+            <section className="reportDetailsGrid">
             <div className="panel">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '12px' }}>
                 <h2 style={{ margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
@@ -424,7 +531,8 @@ function Relatorios() {
                 <p className="tableMessage">Nenhuma meta configurada para o período selecionado.</p>
               )}
             </div>
-          </section>}
+            </section>
+          </>}
         </>
       )}
     </>

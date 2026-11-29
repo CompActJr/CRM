@@ -184,12 +184,12 @@ function NegocioForm({ setScreen, negocioId }) {
     }
   }
 
-  const handleMudancaEtapaConfirm = async (interacao) => {
+  const handleMudancaEtapaConfirm = async (interacao, registrarHistoricoEtapa) => {
     if (!pendingPayload) return
     setSaving(true)
     setError('')
     try {
-      await updateNegocio(negocioId, pendingPayload)
+      await updateNegocio(negocioId, { ...pendingPayload, registrarHistoricoEtapa })
       await createInteracaoForNegocio(negocioId, {
         ...interacao,
         usuarioId: currentUser?.id,
@@ -309,6 +309,7 @@ function NegocioForm({ setScreen, negocioId }) {
           tituloNegocio={form.titulo}
           etapaOrigem={mudancaEtapaModal.etapaOrigem}
           etapaDestino={mudancaEtapaModal.etapaDestino}
+          allowHistoryCorrection
           onClose={handleMudancaEtapaClose}
           onConfirm={handleMudancaEtapaConfirm}
         />

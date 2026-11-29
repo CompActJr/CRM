@@ -151,12 +151,13 @@ function LeadDetails({
     })
   }
 
-  const handleConfirmMudancaEtapa = async (interacao) => {
+  const handleConfirmMudancaEtapa = async (interacao, registrarHistoricoEtapa) => {
     if (!mudancaEtapaModal || !lead) return
     setActionLoading(true)
     try {
       await mudarEtapaLead(lead.id, {
         etapaFunilId: mudancaEtapaModal.etapaFunilId,
+        registrarHistoricoEtapa,
         interacao: {
           ...interacao,
           ...(currentUser?.id ? { usuarioId: Number(currentUser.id) } : {}),
@@ -554,6 +555,7 @@ function LeadDetails({
           etapaOrigem={mudancaEtapaModal.etapaOrigem}
           etapaDestino={mudancaEtapaModal.etapaDestino}
           isLead={true}
+          allowHistoryCorrection
           onClose={() => setMudancaEtapaModal(null)}
           onConfirm={handleConfirmMudancaEtapa}
         />
