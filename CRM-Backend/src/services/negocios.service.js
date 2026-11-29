@@ -14,6 +14,7 @@ import {
   registrarMudancaEtapa,
   registrarSaidaEtapa,
 } from './negocioEtapaHistorico.service.js'
+import { reescreverHistoricoComoEtapaAtual } from './etapaHistoricoCorrection.service.js'
 import {
   registrarResponsaveisNegocio,
   sincronizarResponsaveisNegocio,
@@ -412,7 +413,17 @@ export const updateNegocio = async (idParam, body) => {
 
   const negocio = await prisma.$transaction(async (tx) => {
     if (etapaAlterada) {
-      await registrarMudancaEtapa(tx, id, rest.etapaFunilId)
+      if (body.registrarHistoricoEtapa === false) {
+        await reescreverHistoricoComoEtapaAtual({
+          delegate: tx.negocioEtapaHistorico,
+          chaveEntidade: 'negocioId',
+          entidadeId: id,
+          etapaFunilId: rest.etapaFunilId,
+          dataCriacao: existing.dataCriacao,
+        })
+      } else {
+        await registrarMudancaEtapa(tx, id, rest.etapaFunilId)
+      }
     }
 
     await sincronizarResponsaveisNegocio(tx, id, responsaveisIds)

@@ -8,6 +8,8 @@ const Styles = {
   sectionFont: 'FF1E293B',
   headerFill: 'FFF8FAFC',
   zebraFill: 'FFF8FAFC',
+  bottleneckFill: 'FF2563EB',
+  bottleneckFont: 'FFFFFFFF',
   borderColor: 'FF94A3B8',
   fontName: 'Calibri',
 }
@@ -27,6 +29,12 @@ const formatDateTimeBr = (value) => {
     timeStyle: 'short',
   })
 }
+
+const isLeadColdAtMapping = (item, alertDays) => (
+  item.tipo === 'Lead'
+  && item.etapaAtual?.trim().toLocaleLowerCase('pt-BR') === 'mapeamento'
+  && (item.porEtapa?.Mapeamento?.dias ?? 0) >= alertDays
+)
 
 const applyBorder = (cell) => {
   cell.border = {
@@ -281,7 +289,7 @@ export const buildRelatorioExcelBuffer = async (relatorio) => {
   if (mostrarEstatisticasComerciais) {
     currentRow += 1
 
-    mergeAndStyleRow(sheet, currentRow, 1, 3, 'Tempo médio por etapa', (cell) => {
+    mergeAndStyleRow(sheet, currentRow, 1, 3, 'Resumo: tempo médio concluído por etapa', (cell) => {
       cell.font = { name: Styles.fontName, bold: true, size: 12, color: { argb: Styles.sectionFont } }
       cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.sectionFill } }
       cell.alignment = { horizontal: 'left', vertical: 'middle' }
@@ -290,7 +298,7 @@ export const buildRelatorioExcelBuffer = async (relatorio) => {
 
     const etapasHeaderRow = sheet.getRow(currentRow)
     etapasHeaderRow.getCell(1).value = 'Etapa'
-    etapasHeaderRow.getCell(2).value = 'Tempo médio (dias)'
+    etapasHeaderRow.getCell(2).value = 'Tempo médio'
     sheet.mergeCells(currentRow, 2, currentRow, 3)
     forEachCellInRange(sheet, currentRow, 1, 3, (cell) => {
       cell.font = { name: Styles.fontName, bold: true, size: 11, color: { argb: Styles.sectionFont } }
@@ -301,10 +309,10 @@ export const buildRelatorioExcelBuffer = async (relatorio) => {
     etapasHeaderRow.height = 24
     currentRow += 1
 
-    relatorio.tempoMedioPorEtapa.forEach((item, index) => {
+    ;(relatorio.tempoMedioPorEtapa ?? []).forEach((item, index) => {
       const row = sheet.getRow(currentRow)
       row.getCell(1).value = item.etapa
-      row.getCell(2).value = item.diasMedio
+      row.getCell(2).value = item.tempoMedioFormatado ?? '—'
       sheet.mergeCells(currentRow, 2, currentRow, 3)
 
       const isZebra = index % 2 === 0
@@ -321,6 +329,15 @@ export const buildRelatorioExcelBuffer = async (relatorio) => {
       })
       currentRow += 1
     })
+
+    mergeAndStyleRow(sheet, currentRow, 1, 3,
+      'Análise completa disponível nas abas “Gargalos por etapa” e “Tempo por lead e negócio”.',
+      (cell) => {
+        cell.font = { name: Styles.fontName, size: 10, color: { argb: Styles.sectionFont } }
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.subtitleFill } }
+        cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true }
+      })
+    currentRow += 1
 
     if (relatorio.metas?.metas?.length) {
       currentRow += 1
@@ -448,6 +465,166 @@ export const buildRelatorioExcelBuffer = async (relatorio) => {
     fitToPage: true,
     fitToWidth: 1,
     orientation: 'portrait',
+  }
+
+  if (mostrarEstatisticasComerciais) {
+    const stages = relatorio.tempoMedioPorEtapa ?? []
+    const analysisColumns = [
+      { header: 'Etapa', width: 23 },
+      { header: 'Volume', width: 14 },
+      { header: 'Concluídos período', width: 17 },
+      { header: 'Funil hoje', width: 16 },
+      { header: 'Tempo médio', width: 17 },
+      { header: 'Mediana', width: 17 },
+      { header: 'Máximo', width: 17 },
+      { header: 'Média parado', width: 17 },
+      { header: 'Mediana parada', width: 17 },
+      { header: 'Máx. parado', width: 17 },
+      { header: `≥ ${relatorio.limiteAlertaDias ?? 7} dias`, width: 14 },
+      { header: 'Avançaram', width: 13 },
+      { header: 'Taxa avanço', width: 14 },
+      { header: 'Perdidos', width: 12 },
+      { header: 'Taxa perda', width: 14 },
+      { header: 'Score gargalo', width: 16 },
+      { header: 'Classificação', width: 16 },
+    ]
+    const analysisWidth = analysisColumns.length
+    const analysisSheet = workbook.addWorksheet('Gargalos por etapa', {
+      views: [{ showGridLines: false, state: 'frozen', ySplit: 4 }],
+      properties: { defaultRowHeight: 22 },
+    })
+    analysisSheet.columns = analysisColumns.map((column) => ({ width: column.width }))
+    analysisSheet.properties.tabColor = { argb: 'FF2563EB' }
+
+    mergeAndStyleRow(analysisSheet, 1, 1, analysisWidth, 'CRM CompAct.Jr — Análise de gargalos', (cell) => {
+      cell.font = { name: Styles.fontName, bold: true, size: 18, color: { argb: Styles.titleFont } }
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.titleFill } }
+      cell.alignment = { horizontal: 'center', vertical: 'middle' }
+    })
+    analysisSheet.getRow(1).height = 36
+    mergeAndStyleRow(analysisSheet, 2, 1, analysisWidth,
+      `Período de movimentações: ${formatDateBr(relatorio.periodo.dataInicio)} a ${formatDateBr(relatorio.periodo.dataFim)} | Volume = concluídos no período + itens no funil hoje | Responsável: ${relatorio.responsavel} | Gargalo: ${relatorio.etapaGargalo ?? '—'} | Alerta: ${relatorio.limiteAlertaDias ?? 7} dias`,
+      (cell) => {
+        cell.font = { name: Styles.fontName, bold: true, size: 11, color: { argb: Styles.sectionFont } }
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.subtitleFill } }
+        cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true }
+      })
+    analysisSheet.getRow(2).height = 38
+
+    const paintHeader = (targetSheet, row, count) => {
+      forEachCellInRange(targetSheet, row, 1, count, (cell) => {
+        cell.font = { name: Styles.fontName, bold: true, size: 10, color: { argb: Styles.sectionFont } }
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.headerFill } }
+        cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+        applyBorder(cell)
+      })
+      targetSheet.getRow(row).height = 32
+    }
+    const analysisHeader = analysisSheet.getRow(4)
+    analysisColumns.forEach((column, index) => { analysisHeader.getCell(index + 1).value = column.header })
+    paintHeader(analysisSheet, 4, analysisWidth)
+
+    const displayPercent = (value) => value === null || value === undefined ? '—' : `${value}%`
+    stages.forEach((stage, index) => {
+      const row = analysisSheet.getRow(5 + index)
+      const values = [
+        stage.etapa,
+        stage.volume,
+        stage.concluidas,
+        stage.permanecemNelaHoje,
+        stage.tempoMedioFormatado,
+        stage.tempoMedianoFormatado,
+        stage.tempoMaximoFormatado,
+        stage.tempoMedioParadoFormatado,
+        stage.tempoMedianoParadoFormatado,
+        stage.tempoMaximoParadoFormatado,
+        stage.estagnados,
+        stage.avancaram,
+        displayPercent(stage.taxaAvanco),
+        stage.perdidos,
+        displayPercent(stage.taxaPerda),
+        stage.gargaloScore,
+        stage.gargalo ? 'Gargalo' : stage.terminal ? 'Terminal' : '—',
+      ]
+      values.forEach((value, column) => { row.getCell(column + 1).value = value ?? '—' })
+      forEachCellInRange(analysisSheet, row.number, 1, analysisWidth, (cell, column) => {
+        cell.font = {
+          name: Styles.fontName,
+          size: 10,
+          color: { argb: stage.gargalo ? Styles.bottleneckFont : Styles.sectionFont },
+          bold: stage.gargalo,
+        }
+        if (stage.gargalo) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.bottleneckFill } }
+        else if (index % 2 === 0) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.zebraFill } }
+        cell.alignment = { horizontal: column === 1 ? 'left' : 'center', vertical: 'middle' }
+        applyBorder(cell)
+      })
+    })
+    analysisSheet.autoFilter = {
+      from: { row: 4, column: 1 },
+      to: { row: 4 + stages.length, column: analysisWidth },
+    }
+    analysisSheet.pageSetup = { fitToPage: true, fitToWidth: 1, orientation: 'landscape' }
+
+    const detailColumns = [
+      { header: 'Tipo / item', width: 48 },
+      { header: 'Etapa atual', width: 20 },
+      { header: 'Tempo total', width: 16 },
+      { header: 'Tempo parado', width: 16 },
+      ...stages.map((stage) => ({ header: stage.etapa, width: 17 })),
+    ]
+    const detailWidth = detailColumns.length
+    const detailSheet = workbook.addWorksheet('Tempo por lead e negócio', {
+      views: [{ showGridLines: false, state: 'frozen', ySplit: 2 }],
+      properties: { defaultRowHeight: 22 },
+    })
+    detailSheet.columns = detailColumns.map((column) => ({ width: column.width }))
+    detailSheet.properties.tabColor = { argb: 'FF60A5FA' }
+
+    mergeAndStyleRow(detailSheet, 1, 1, detailWidth, 'CRM CompAct.Jr — Tempo por lead e negócio', (cell) => {
+      cell.font = { name: Styles.fontName, bold: true, size: 18, color: { argb: Styles.titleFont } }
+      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.titleFill } }
+      cell.alignment = { horizontal: 'center', vertical: 'middle' }
+    })
+    detailSheet.getRow(1).height = 36
+
+    const detailHeader = detailSheet.getRow(2)
+    detailColumns.forEach((column, index) => { detailHeader.getCell(index + 1).value = column.header })
+    paintHeader(detailSheet, 2, detailWidth)
+    const details = relatorio.detalhesPorItem ?? []
+    details.forEach((item, index) => {
+      const row = detailSheet.getRow(3 + index)
+      const frio = item.estagnado || isLeadColdAtMapping(item, relatorio.limiteAlertaDias ?? 7)
+      const values = [
+        `${item.tipo.toUpperCase()}\n${item.nome}`,
+        item.etapaAtual,
+        item.totalFormatado,
+        `${item.paradoFormatado}${frio ? ' · Frio' : ''}`,
+        ...stages.map((stage) => item.porEtapa?.[stage.etapa]?.formatado ?? '—'),
+      ]
+      values.forEach((value, column) => { row.getCell(column + 1).value = value ?? '—' })
+      row.height = item.nome?.length > 32 ? 34 : 28
+      forEachCellInRange(detailSheet, row.number, 1, detailWidth, (cell, column) => {
+        const stage = stages[column - 5]
+        const isCurrentStageCell = column >= 5 && item.porEtapa?.[stage?.etapa]?.atual
+        cell.font = {
+          name: Styles.fontName,
+          size: 10,
+          color: {
+            argb: isCurrentStageCell ? 'FFC2410C' : Styles.sectionFont,
+          },
+          bold: isCurrentStageCell,
+        }
+        if (index % 2 === 0) cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.zebraFill } }
+        cell.alignment = { horizontal: column === 1 ? 'left' : 'center', vertical: 'middle', wrapText: column === 1 }
+        applyBorder(cell)
+      })
+    })
+    detailSheet.autoFilter = {
+      from: { row: 2, column: 1 },
+      to: { row: 2 + details.length, column: detailWidth },
+    }
+    detailSheet.pageSetup = { fitToPage: true, fitToWidth: 1, orientation: 'landscape' }
   }
 
   return workbook.xlsx.writeBuffer()

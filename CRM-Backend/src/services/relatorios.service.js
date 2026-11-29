@@ -3,7 +3,7 @@ import prisma from '../lib/prisma.js'
 import { parseDateInput, parseDateTimeInput } from '../utils/date.js'
 import { buildRelatorioExcelBuffer } from '../utils/relatorioExcel.js'
 import { buildRelatorioPdfBuffer } from '../utils/relatorioPdf.js'
-import { calcularTempoMedioPorEtapa } from './negocioEtapaHistorico.service.js'
+import { calcularAnaliseGargalosPorEtapa } from './negocioEtapaHistorico.service.js'
 import { getMetasDashboardStats, normalizeTipoMeta } from './metas.service.js'
 import { getTermometroMej } from './dashboard.service.js'
 
@@ -193,21 +193,32 @@ const resolveResponsavelLabel = async (usuarioId) => {
   return usuario?.nome ?? 'Responsável não encontrado'
 }
 
+const buildLeadReportFilterWhere = (filters) => ({
+  ...(filters.usuarioId ? { usuarioId: filters.usuarioId } : {}),
+  ...buildLeadAttributeWhere(filters),
+})
+
 const buildLeadWhere = (filters) => ({
   dataCadastro: {
     gte: filters.dataInicio,
     lte: filters.dataFim,
   },
-  ...(filters.usuarioId ? { usuarioId: filters.usuarioId } : {}),
-  ...buildLeadAttributeWhere(filters),
+  ...buildLeadReportFilterWhere(filters),
 })
 
-const buildLeadAttributeWhere = (filters) => ({
+const buildLeadAttributeWhere = (filters, { includeStatus = true } = {}) => ({
   ...(filters.nomeLead ? { nome: { contains: filters.nomeLead, mode: 'insensitive' } } : {}),
   ...(filters.empresa ? { empresa: filters.empresa } : {}),
   ...(filters.cidade ? { cidade: filters.cidade } : {}),
   ...(filters.nicho ? { nicho: filters.nicho } : {}),
-  ...(filters.status ? { status: filters.status } : {}),
+  ...(includeStatus && filters.status ? { status: filters.status } : {}),
+})
+
+const buildNegocioReportFilterWhere = (filters) => ({
+  ...(filters.usuarioId ? { responsaveis: { some: { id: filters.usuarioId } } } : {}),
+  ...(Object.keys(buildLeadAttributeWhere(filters)).length > 0
+    ? { lead: { is: buildLeadAttributeWhere(filters) } }
+    : {}),
 })
 
 const buildNegocioWhere = (filters) => ({
@@ -215,10 +226,7 @@ const buildNegocioWhere = (filters) => ({
     gte: filters.dataInicio,
     lte: filters.dataFim,
   },
-  ...(filters.usuarioId ? { responsaveis: { some: { id: filters.usuarioId } } } : {}),
-  ...(Object.keys(buildLeadAttributeWhere(filters)).length > 0
-    ? { lead: { is: buildLeadAttributeWhere(filters) } }
-    : {}),
+  ...buildNegocioReportFilterWhere(filters),
 })
 
 const buildInteracoesPerdasWhere = (filters) => ({
@@ -238,29 +246,36 @@ const buildInteracoesPerdasWhere = (filters) => ({
   },
 })
 
-const buildTempoMedioPorEtapa = async (filters, excludedEtapaIds = []) => {
-  const query = {
-    dataInicio: filters.dataInicio,
-    dataFim: filters.dataFim,
-    ...(filters.usuarioId ? { usuarioId: String(filters.usuarioId) } : {}),
-    ...(Object.keys(buildLeadAttributeWhere(filters)).length > 0
-      ? { lead: { is: buildLeadAttributeWhere(filters) } }
-      : {}),
-  }
-  const tempoMedioMap = await calcularTempoMedioPorEtapa(query)
+const buildCurrentLeadWhere = (filters) => ({
+  ...buildLeadAttributeWhere(filters, { includeStatus: false }),
+  status: filters.status ?? 'Ativo',
+  etapaFunil: { ordem: { lt: 4 } },
+  ...(filters.usuarioId ? { usuarioId: filters.usuarioId } : {}),
+  negocios: {
+    none: {
+      motivoPerdaId: null,
+      etapaFunil: { ordem: { gte: 4, lte: 6 } },
+    },
+  },
+})
 
-  const etapas = await prisma.etapaFunil.findMany({
-    where: excludedEtapaIds.length > 0 ? { id: { notIn: excludedEtapaIds } } : undefined,
-    orderBy: { ordem: 'asc' },
-  })
+const buildCurrentNegocioWhere = (filters) => ({
+  motivoPerdaId: null,
+  ...buildNegocioReportFilterWhere(filters),
+})
 
-  return etapas
-    .filter((etapa) => etapa.nome.trim().toLowerCase() !== 'perdida')
-    .map((etapa) => ({
-    etapa: etapa.nome,
-    diasMedio: tempoMedioMap[etapa.nome] ?? 0,
-    }))
-}
+const buildAnaliseGargalosPorEtapa = (filters) => calcularAnaliseGargalosPorEtapa({
+  leadWhere: buildLeadReportFilterWhere(filters),
+  negocioWhere: buildNegocioReportFilterWhere(filters),
+  currentLeadWhere: buildCurrentLeadWhere(filters),
+  currentNegocioWhere: buildCurrentNegocioWhere(filters),
+  // Use as mesmas bordas no fuso de São Paulo usadas para filtrar as perdas.
+  // dataInicio/dataFim são usadas por consultas de datas de calendário e podem
+  // ser interpretadas no fuso do container (geralmente UTC).
+  periodStart: filters.dataInicioPerdas,
+  periodEnd: filters.dataFimPerdas,
+  limiteAlertaDias: 7,
+})
 
 export const gerarRelatorio = async (query) => {
   const filters = parseRelatorioFilters(query)
@@ -277,7 +292,7 @@ export const gerarRelatorio = async (query) => {
     negociosAbertas,
     negociosFechadas,
     interacoesPerdas,
-    tempoMedioPorEtapa,
+    analiseGargalos,
     metasResult,
     termometroMej,
   ] = await Promise.all([
@@ -313,7 +328,7 @@ export const gerarRelatorio = async (query) => {
       },
       orderBy: [{ dataInteracao: 'asc' }, { id: 'asc' }],
     }),
-    buildTempoMedioPorEtapa(filters, excludedEtapaIds),
+    buildAnaliseGargalosPorEtapa(filters),
     getMetasDashboardStats({
       dataInicio: filters.dataInicioStr,
       dataFim: filters.dataFimStr,
@@ -361,7 +376,7 @@ export const gerarRelatorio = async (query) => {
     oportunidadesFechadas: negociosFechadas,
     taxaConversao,
     ...lossStats,
-    tempoMedioPorEtapa,
+    ...analiseGargalos,
     metas: metasResult,
     termometroMej,
   }

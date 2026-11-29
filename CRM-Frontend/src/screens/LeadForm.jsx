@@ -5,6 +5,7 @@ import SearchableSelect from '../components/common/SearchableSelect'
 import Header from '../components/layout/Header'
 import { useSession } from '../context/SessionContext'
 import { createLead, fetchLeadById, updateLead } from '../services/leadsService'
+import { fetchEtapasFunil } from '../services/etapasService'
 import { fetchUsuariosOpcoes } from '../services/usuariosService'
 
 const EmptyForm = {
@@ -19,6 +20,7 @@ const EmptyForm = {
   status: 'Ativo',
   dataCadastro: '',
   responsaveisIds: [],
+  etapaFunilId: '',
 }
 
 const toInputDate = (brDate) => {
@@ -31,6 +33,9 @@ function LeadForm({ setScreen, leadId, onViewLead }) {
   const currentUser = useSession()
   const [form, setForm] = useState(EmptyForm)
   const [usuarios, setUsuarios] = useState([])
+  const [etapas, setEtapas] = useState([])
+  const [etapaOriginalId, setEtapaOriginalId] = useState('')
+  const [registrarHistoricoEtapa, setRegistrarHistoricoEtapa] = useState(true)
   const [loading, setLoading] = useState(Boolean(leadId))
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -47,9 +52,17 @@ function LeadForm({ setScreen, leadId, onViewLead }) {
   useEffect(() => {
     const loadFormData = async () => {
       setError('')
+      setRegistrarHistoricoEtapa(true)
       try {
-        const usuariosData = await fetchUsuariosOpcoes()
+        const [usuariosData, etapasData] = await Promise.all([
+          fetchUsuariosOpcoes(),
+          fetchEtapasFunil(),
+        ])
         setUsuarios(usuariosData)
+        const leadStages = etapasData
+          .filter((etapa) => etapa.ordem <= 3)
+          .sort((a, b) => a.ordem - b.ordem)
+        setEtapas(leadStages)
         if (!leadId) {
           const initialUserIds = currentUser?.id ? [Number(currentUser.id)] : []
           setForm({
@@ -61,6 +74,12 @@ function LeadForm({ setScreen, leadId, onViewLead }) {
           return
         }
         const lead = await fetchLeadById(leadId)
+        const etapaId = String(lead.etapaFunilId ?? '')
+        setEtapaOriginalId(etapaId)
+        const currentStage = etapasData.find((etapa) => String(etapa.id) === etapaId)
+        if (currentStage && currentStage.ordem > 3) {
+          setEtapas([...leadStages, currentStage].sort((a, b) => a.ordem - b.ordem))
+        }
         const initialResponsaveis =
           lead.responsaveisIds && lead.responsaveisIds.length > 0
             ? lead.responsaveisIds.map(Number)
@@ -80,6 +99,7 @@ function LeadForm({ setScreen, leadId, onViewLead }) {
           status: lead.status ?? 'Ativo',
           dataCadastro: toInputDate(lead.dataCadastro),
           responsaveisIds: initialResponsaveis,
+          etapaFunilId: etapaId,
         })
       } catch (requestError) {
         setError(requestError.message)
@@ -128,6 +148,12 @@ function LeadForm({ setScreen, leadId, onViewLead }) {
         ...form,
         responsaveisIds: form.responsaveisIds,
         usuarioId: form.responsaveisIds[0],
+        ...(isEditing
+          ? {
+              etapaFunilId: Number(form.etapaFunilId),
+              registrarHistoricoEtapa,
+            }
+          : {}),
       }
       if (isEditing) {
         await updateLead(leadId, payload)
@@ -275,6 +301,21 @@ function LeadForm({ setScreen, leadId, onViewLead }) {
               multiple
               required
             />
+            {isEditing && (
+              <label className="inputGroup">
+                <span>Etapa do funil</span>
+                <select
+                  name="etapaFunilId"
+                  value={form.etapaFunilId}
+                  onChange={handleChange}
+                  required
+                >
+                  {etapas.map((etapa) => (
+                    <option key={etapa.id} value={etapa.id}>{etapa.nome}</option>
+                  ))}
+                </select>
+              </label>
+            )}
             <label className="inputGroup">
               <span>Status</span>
               <select name="status" value={form.status} onChange={handleChange}>
@@ -283,6 +324,23 @@ function LeadForm({ setScreen, leadId, onViewLead }) {
               </select>
             </label>
           </div>
+          {isEditing && form.etapaFunilId !== etapaOriginalId && (
+            <label className="stageHistoryOption">
+              <input
+                type="checkbox"
+                checked={registrarHistoricoEtapa}
+                onChange={(event) => setRegistrarHistoricoEtapa(event.target.checked)}
+              />
+              <span>
+                <strong>Registrar esta mudança no histórico de etapas</strong>
+                <small>
+                  {registrarHistoricoEtapa
+                    ? 'A nova passagem será adicionada ao histórico.'
+                    : 'Corrige o histórico: mantém a etapa escolhida desde sua primeira entrada e remove as passagens posteriores, incluindo as dos negócios criados depois desse ponto.'}
+                </small>
+              </span>
+            </label>
+          )}
           <label className="inputGroup fullLine">
             <span>Observações</span>
             <textarea

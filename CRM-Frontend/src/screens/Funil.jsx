@@ -528,17 +528,21 @@ function Funil({
           etapaDestino={mudancaEtapaModal.etapaDestino}
           isLead={mudancaEtapaModal.negocio.tipoCard === 'lead'}
           onClose={() => setMudancaEtapaModal(null)}
-          onConfirm={async (interacao) => {
+          onConfirm={async (interacao, registrarHistoricoEtapa) => {
             const { negocio, etapaFunilId } = mudancaEtapaModal
             if (negocio.tipoCard === 'lead') {
               await mudarEtapaLead(negocio.leadId, {
                 etapaFunilId,
+                registrarHistoricoEtapa,
                 interacao,
               })
             } else {
               await updateNegocio(
                 negocio.id,
-                buildUpdatePayload(negocio, etapaFunilId)
+                {
+                  ...buildUpdatePayload(negocio, etapaFunilId),
+                  registrarHistoricoEtapa,
+                }
               )
               await createInteracaoForNegocio(negocio.id, {
                 ...interacao,
