@@ -49,3 +49,33 @@ export const downloadPdf = async (request, response, next) => {
     next(error)
   }
 }
+
+export const uploadPropostaAnexo = async (request, response, next) => {
+  try {
+    const proposta = await propostasService.updatePropostaAnexo(request.params.id, request.file)
+    response.json(proposta)
+  } catch (error) {
+    next(error)
+  }
+}
+
+export const removePropostaAnexo = async (request, response, next) => {
+  try {
+    const proposta = await propostasService.deletePropostaAnexo(request.params.id)
+    response.json(proposta)
+  } catch (error) {
+    next(error)
+  }
+}
+
+export const getPropostaAnexoUrl = async (request, response, next) => {
+  try {
+    const url = await propostasService.getPropostaAnexoUrl(
+        request.params.id
+    )
+
+    response.json({ url })
+  } catch (error) {
+    next(error)
+  }
+}

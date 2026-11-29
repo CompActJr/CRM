@@ -37,7 +37,7 @@ export const mapPropostaToResponse = (proposta) => ({
   statusDb: proposta.status,
   dataProposta: formatDateBr(proposta.dataProposta),
   observacoes: proposta.observacoes ?? null,
+  anexoPath: proposta.anexoPath ?? null,
   negocioId: proposta.negocioId,
   usuarioId: proposta.usuarioId,
-  responsavel: proposta.usuario?.nome ?? null,
 })

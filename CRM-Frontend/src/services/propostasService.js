@@ -42,3 +42,21 @@ export const downloadPropostaPdf = async (id) => {
   link.remove()
   window.URL.revokeObjectURL(url)
 }
+
+export const uploadPropostaAnexo = (id, file) => {
+    const formData = new FormData()
+    formData.append('propostas', file)
+
+    return apiRequest(`/propostas/${id}/anexo`, {
+        method: 'POST',
+        body: formData,
+    })
+}
+
+export const getPropostaAnexoUrl = (id) =>
+    apiRequest(`/propostas/${id}/anexo`)
+
+export const deletePropostaAnexo = (id) =>
+    apiRequest(`/propostas/${id}/anexo`, {
+        method: 'DELETE',
+    })

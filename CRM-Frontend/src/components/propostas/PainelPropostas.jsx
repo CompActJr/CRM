@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { Download, Edit, PenLine, Plus, Trash2, X } from 'lucide-react'
+import { Download, Edit, PenLine, Plus, Trash2, X, Eye } from 'lucide-react'
 import SearchableSelect from '../common/SearchableSelect'
 import {
   createProposta,
@@ -7,6 +7,9 @@ import {
   downloadPropostaPdf,
   fetchPropostasByNegocio,
   updateProposta,
+  getPropostaAnexoUrl,
+  uploadPropostaAnexo,
+  deletePropostaAnexo
 } from '../../services/propostasService'
 import { fetchUsuariosOpcoes } from '../../services/usuariosService'
 import { formatValorFromAmount, maskValorInput, parseValorInputToAmount } from '../../utils/currencyInput'
@@ -55,6 +58,8 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
   const [propostas, setPropostas] = useState([])
   const [usuarios, setUsuarios] = useState([])
   const [form, setForm] = useState(buildEmptyForm(currentUser))
+  const [anexo, setAnexo] = useState(null)
+  const [hasAnexo, setHasAnexo] = useState(false)
   const [editingId, setEditingId] = useState(null)
   const [formTab, setFormTab] = useState('dados')
   const [showForm, setShowForm] = useState(false)
@@ -104,6 +109,8 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
     setForm(buildEmptyForm(currentUser))
     setEditingId(null)
     setFormTab('dados')
+    setAnexo(null)
+    setHasAnexo(false)
     setShowForm(false)
   }
 
@@ -115,6 +122,8 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
     setEditingId(null)
     setFormTab('dados')
     setForm(buildEmptyForm(currentUser))
+    setAnexo(null)
+    setHasAnexo(false)
     setShowForm(true)
   }
 
@@ -122,6 +131,8 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
     setEditingId(proposta.id)
     setFormTab('dados')
     setForm(buildFormFromProposta(proposta, currentUser))
+    setAnexo(null)
+    setHasAnexo(Boolean(proposta.anexoPath))
     setShowForm(true)
   }
 
@@ -150,12 +161,18 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
         dataProposta: form.dataProposta,
         usuarioId: Number(form.usuarioId),
         observacoes: form.observacoes,
+        anexo: form.anexo,
       }
+      let propostaId = editingId
       if (editingId) {
         await updateProposta(editingId, payload)
       } else {
-        await createProposta(negocioId, payload)
+        const propostaCriada = await createProposta(negocioId, payload)
+        propostaId = propostaCriada.id
+        setEditingId(propostaId)
       }
+      if (anexo)
+        await uploadPropostaAnexo(propostaId, anexo)
       resetForm()
       await loadPropostas()
     } catch (requestError) {
@@ -187,6 +204,37 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
       setError(requestError.message)
     } finally {
       setDownloadingId(null)
+    }
+  }
+
+  const handleViewAnexo = async (propostaId) => {
+    const newWindow = window.open('', '_blank')
+    try {
+      const data = await getPropostaAnexoUrl(propostaId)
+      if (!data.url) {
+        throw new Error('Anexo não encontrado')
+      }
+      if (newWindow) {
+        newWindow.location.href = data.url
+      } else {
+        window.location.href = data.url
+      }
+    } catch (requestError) {
+      setError(requestError.message)
+    }
+  }
+
+  const handleDeleteAnexo = async (editingId) => {
+    if (!editingId) return
+    const confirmed = window.confirm('Remover o documento anexado permanentemente?')
+    if (!confirmed) return
+    try {
+      await deletePropostaAnexo(editingId)
+      setHasAnexo(false)
+      setAnexo(null)
+      await loadPropostas()
+    } catch (requestError) {
+      setError(requestError.message)
     }
   }
 
@@ -266,6 +314,41 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
                 onChange={(val) => setForm((previous) => ({ ...previous, usuarioId: val }))}
                 required
               />
+              <label className="inputGroup">
+                <span>Anexo</span>
+                    <input
+                    type="file"
+                    accept=".png,.jpg,.jpeg,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
+                    onChange={(event) => setAnexo(event.target.files?.[0] ?? null)}
+                    />
+                  <small>Formatos aceitos: .png, .jpg, .jpeg, .pdf, .doc, .docx, .xls, .xlsx, .ppt, .pptx
+                    <br />
+                    Tamanho limite: 15MB
+                  </small>
+              </label>
+              {anexo && (
+                  <p className="fullLine">Arquivo selecionado: {anexo.name}</p>
+              )}
+              {hasAnexo && (
+                  <p className="fullLine">Esta proposta já possui um documento anexado.</p>
+              )}
+              {hasAnexo && editingId && (
+                  <div className="fullLine">
+                    <button
+                        type="button"
+                        className="secondaryBtn"
+                        onClick={() => handleViewAnexo(editingId)}>
+                      Visualizar documento
+                    </button>
+
+                    <button
+                        type="button"
+                        className="secondaryBtn"
+                        onClick={() => handleDeleteAnexo(editingId)}>
+                      Remover documento
+                    </button>
+                  </div>
+              )}
             </div>
           )}
 
@@ -300,40 +383,88 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
       {error && <p className="formError">{error}</p>}
 
       {loading ? (
-        <p className="tableMessage">Carregando propostas...</p>
+          <p className="tableMessage">Carregando propostas...</p>
       ) : propostas.length === 0 ? (
-        <p className="tableMessage">Nenhuma proposta cadastrada.</p>
+          <p className="tableMessage">Nenhuma proposta cadastrada.</p>
       ) : (
-        <div className="tableCard">
-          <table>
-            <thead>
-              <tr>
-                <th>Proposta</th>
-                <th>Data</th>
-                <th>Valor</th>
-                <th>Status</th>
-                <th>Ações</th>
-              </tr>
-            </thead>
-            <tbody>
-              {propostas.map((proposta) => (
-                <tr key={proposta.id}>
-                  <td>{proposta.titulo}</td>
-                  <td>{proposta.dataProposta}</td>
-                  <td>{proposta.valor}</td>
-                  <td>
-                    <span className={getStatusTagClass(proposta.statusDb)}>{proposta.status}</span>
-                  </td>
-                  <td className="actions">
-                    <Download size={16} onClick={() => handleDownloadPdf(proposta)} />
-                    <Edit size={16} onClick={() => openEditForm(proposta)} />
-                    <Trash2 size={16} onClick={() => handleDelete(proposta)} />
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+          <div className="propostaList">
+            {propostas.map((proposta) => {
+              const responsavel = usuarios.find(
+                  (usuario) => Number(usuario.id) === Number(proposta.usuarioId)
+              )?.nome
+
+              return (
+                  <article className="propostaCard" key={proposta.id}>
+                    <div className="propostaCardMeta">
+            <span className={getStatusTagClass(proposta.statusDb)}>
+              {proposta.status}
+            </span>
+                      <span>{proposta.dataProposta}</span>
+                    </div>
+
+                    <div className="propostaCardHeader">
+                      <strong className="propostaCardTitle">
+                        {proposta.titulo}
+                      </strong>
+                      <strong className="propostaValor">
+                        {proposta.valor}
+                      </strong>
+                    </div>
+
+                    {proposta.observacoes && (
+                        <p className="propostaCardDescription">
+                          {proposta.observacoes}
+                        </p>
+                    )}
+
+                    <div className="propostaCardFooter">
+                      {responsavel && (
+                          <span>Responsável: {responsavel}</span>
+                      )}
+
+                      <div className="propostaCardActions">
+                        <button
+                            type="button"
+                            className="propostaCardAction"
+                            title="Baixar PDF"
+                            onClick={() => handleDownloadPdf(proposta)}
+                        >
+                          <Download size={16} />
+                        </button>
+
+                        <button
+                            type="button"
+                            className="propostaCardAction"
+                            title="Editar proposta"
+                            onClick={() => openEditForm(proposta)}
+                        >
+                          <Edit size={16} />
+                        </button>
+
+                        <button
+                            type="button"
+                            className="propostaCardAction"
+                            title="Excluir proposta"
+                            onClick={() => handleDelete(proposta)}
+                        >
+                          <Trash2 size={16} />
+                        </button>
+
+                        <button
+                            type="button"
+                            className="propostaCardAction"
+                            title={proposta.anexoPath ? 'Visualizar anexo' : 'Sem anexo'}
+                            disabled={!proposta.anexoPath}
+                            onClick={() => handleViewAnexo(proposta.id)}
+                        >
+                          <Eye size={16} />
+                        </button>
+                      </div>
+                    </div>
+                  </article>
+              )
+            })}
+          </div>
       )}
     </div>
   )
