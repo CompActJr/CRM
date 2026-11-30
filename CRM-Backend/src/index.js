@@ -22,9 +22,12 @@ import motivosPerdaRoutes from './routes/motivosPerda.routes.js'
 import relatoriosRoutes from './routes/relatorios.routes.js'
 import tarefasRoutes from './routes/tarefas.routes.js'
 import propostasRoutes from './routes/propostas.routes.js'
+import resumoDiarioRoutes from './routes/resumoDiario.routes.js'
 import usuariosRoutes from './routes/usuarios.routes.js'
 import metasRoutes from './routes/metas.routes.js'
 import { startTermometroScheduler } from './jobs/termometroScheduler.js'
+import { startResumoDiarioScheduler } from './jobs/resumoDiarioScheduler.js'
+
 
 const app = express()
 
@@ -44,6 +47,7 @@ app.get('/', (_request, response) => {
       negociosFunil: '/negocios/funil',
       etapasFunil: '/etapas-funil',
       dashboard: '/dashboard',
+      resumoDiarioGerar: ['GET /resumo-diario/gerar', 'POST /resumo-diario/gerar'],
       relatorios: '/relatorios',
       relatoriosExport: '/relatorios/export',
       usuarios: '/usuarios',
@@ -77,6 +81,7 @@ app.use('/cargos', cargosRoutes)
 app.use('/tarefas', tarefasRoutes)
 app.use('/propostas', propostasRoutes)
 app.use('/relatorios', relatoriosRoutes)
+app.use('/resumo-diario', resumoDiarioRoutes)
 app.use('/interacoes', interacoesRoutes)
 app.use('/usuarios', usuariosRoutes)
 app.use('/metas', metasRoutes)
@@ -86,4 +91,5 @@ app.use(errorHandler)
 app.listen(Config.port, () => {
   console.log(`API rodando em http://localhost:${Config.port}`)
   startTermometroScheduler()
+  startResumoDiarioScheduler()
 })
