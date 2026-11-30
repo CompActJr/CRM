@@ -23,6 +23,7 @@ import {
 import {
   registrarEntradaEtapaLead,
   registrarMudancaEtapaLead,
+  corrigirHistoricoEtapaLead,
 } from './leadEtapaHistorico.service.js'
 import { normalizeString} from "../utils/stringNormalize.js"
 
@@ -411,7 +412,11 @@ export const mudarEtapaLead = async (idParam, body, usuarioIdParam) => {
   }
 
   const updated = await prisma.$transaction(async (tx) => {
-    await registrarMudancaEtapaLead(tx, id, etapaFunilId)
+    if (body.registrarHistoricoEtapa === false) {
+      await corrigirHistoricoEtapaLead(tx, id, etapaFunilId, existing.createdAt)
+    } else {
+      await registrarMudancaEtapaLead(tx, id, etapaFunilId)
+    }
 
     const leadUpdated = await tx.lead.update({
       where: { id },
@@ -465,12 +470,47 @@ export const updateLead = async (idParam, body) => {
   }
 
   const { responsaveisIds, ...data } = await buildLeadData(body, id)
+  const requestedEtapaFunilId = Number(body.etapaFunilId)
+  const etapaFunilId = body.etapaFunilId === undefined
+    ? existing.etapaFunilId
+    : Number.isInteger(requestedEtapaFunilId) && requestedEtapaFunilId > 0
+      ? requestedEtapaFunilId
+      : null
+  if (!etapaFunilId) {
+    const error = new Error(ErrorMessages.invalidEtapaFunilId)
+    error.statusCode = 400
+    throw error
+  }
+  const etapaAlterada = etapaFunilId !== existing.etapaFunilId
+  if (etapaAlterada) {
+    const etapa = await prisma.etapaFunil.findUnique({ where: { id: etapaFunilId } })
+    if (!etapa) {
+      const error = new Error(ErrorMessages.invalidEtapaFunilId)
+      error.statusCode = 400
+      throw error
+    }
+    if (etapa.ordem >= 4) {
+      const error = new Error(ErrorMessages.leadEtapaPropostaRequiresNegocio)
+      error.statusCode = 400
+      throw error
+    }
+  }
+
   const lead = await prisma.$transaction(async (tx) => {
+    if (etapaAlterada) {
+      if (body.registrarHistoricoEtapa === false) {
+        await corrigirHistoricoEtapaLead(tx, id, etapaFunilId, existing.createdAt)
+      } else {
+        await registrarMudancaEtapaLead(tx, id, etapaFunilId)
+      }
+    }
+
     await sincronizarResponsaveisLead(tx, id, responsaveisIds)
     const updated = await tx.lead.update({
       where: { id },
       data: {
         ...data,
+        ...(etapaAlterada ? { etapaFunilId } : {}),
         responsaveis: {
           set: responsaveisIds.map((id) => ({ id })),
         },

@@ -49,11 +49,13 @@ model Usuario {
   avatarUrl                   String?                       @map("avatar_url") @db.Text
   ativo                       Boolean                       @default(true)
   ativarMetaLeads             Boolean                       @default(false) @map("ativar_meta_leads")
+  // Campos antigos mantidos para preservar valores já existentes nos bancos implantados.
+  // A aplicação atual não usa mais a meta de negociações.
   ativarMetasNegociacoes      Boolean                       @default(false) @map("ativar_metas_negociacoes")
   ativarMetaEntradasContato   Boolean                       @default(false) @map("ativar_meta_entradas_contato")
   ativarMetaDiagnosticos      Boolean                       @default(false) @map("ativar_meta_diagnosticos")
   quantidadeLeads             Int                           @default(0) @map("quantidade_leads")
-  quantidadeNegociacoes       Int                           @default(0) @map("quantidade_negociacoes")
+  quantidadeNegociacoes      Int                           @default(0) @map("quantidade_negociacoes")
   quantidadeEntradasContato   Int                           @default(0) @map("quantidade_entradas_contato")
   quantidadeDiagnosticos      Int                           @default(0) @map("quantidade_diagnosticos")
   metaPeriodoInicio           DateTime?                     @map("meta_periodo_inicio") @db.Date
@@ -208,9 +210,11 @@ model Proposta {
   status       PropostaStatus @default(Rascunho)
   dataProposta DateTime       @map("data_proposta") @db.Date
   observacoes  String?        @db.Text
+  // Coluna legada ainda presente em bancos implantados; manter mapeada evita perda via db push.
+  anexoPath    String?        @map("anexo_path")
+  anexos       String[]       @default([])
   negocioId    Int            @map("negocio_id")
   usuarioId    Int            @map("usuario_id")
-  anexoPath    String?        @map("anexo_path") @db.Text
   createdAt    DateTime       @default(now()) @map("created_at")
   updatedAt    DateTime       @updatedAt @map("updated_at")
   negocio      Negocio        @relation(fields: [negocioId], references: [id], onDelete: Cascade)
@@ -297,61 +301,21 @@ model NegocioResponsavelHistorico {
   @@index([entradaEm])
   @@map("negocio_responsavel_historico")
 }
-
 model TermometroMej {
-  id                            Int       @id @default(autoincrement())
-  ano                           Int       @unique
-  alcancado                     Decimal   @default(0) @db.Decimal(12, 2)
-  meta                          Decimal   @default(0) @db.Decimal(12, 2)
-  gap                           Decimal   @default(0) @db.Decimal(12, 2)
-  percentual                    Decimal   @default(0) @db.Decimal(6, 2)
-  coletadoEm                    DateTime? @map("coletado_em")
-  ultimoStatusColeta            String    @default("PENDENTE") @map("ultimo_status_coleta") @db.VarChar(20)
-  ultimoErro                    String?   @map("ultimo_erro") @db.Text
-  ultimaTentativaEm             DateTime? @map("ultima_tentativa_em")
-  sincronizacoesManuaisDia      Int       @default(0) @map("sincronizacoes_manuais_dia")
-  ultimaSincronizacaoManualData String?   @map("ultima_sincronizacao_manual_data") @db.VarChar(10)
-  createdAt                     DateTime  @default(now()) @map("created_at")
-  updatedAt                     DateTime  @updatedAt @map("updated_at")
+  id                 Int       @id @default(autoincrement())
+  ano                Int       @unique
+  alcancado          Decimal   @default(0) @db.Decimal(12, 2)
+  meta               Decimal   @default(0) @db.Decimal(12, 2)
+  gap                Decimal   @default(0) @db.Decimal(12, 2)
+  percentual         Decimal   @default(0) @db.Decimal(6, 2)
+  coletadoEm         DateTime? @map("coletado_em")
+  ultimoStatusColeta String    @default("PENDENTE") @map("ultimo_status_coleta") @db.VarChar(20)
+  ultimoErro         String?   @map("ultimo_erro") @db.Text
+  ultimaTentativaEm  DateTime? @map("ultima_tentativa_em")
+  sincronizacoesManuaisDia      Int     @default(0) @map("sincronizacoes_manuais_dia")
+  ultimaSincronizacaoManualData String? @map("ultima_sincronizacao_manual_data") @db.VarChar(10)
+  createdAt          DateTime  @default(now()) @map("created_at")
+  updatedAt          DateTime  @updatedAt @map("updated_at")
 
   @@map("termometro_mej")
-}
-
-model CanalNotificacao {
-  id                    Int                    @id @default(autoincrement())
-  nome                  String                 @map("nome") @db.VarChar(80)
-  provider              String                 @map("provider") @db.VarChar(20)
-  config                Json                   @map("config")
-  ativo                 Boolean                @default(true) @map("ativo")
-  inscricaoNotificacaos InscricaoNotificacao[]
-  logNotificacaos       LogNotificacao[]
-
-  @@map("canal_notificacao")
-}
-
-model InscricaoNotificacao {
-  id      Int              @id @default(autoincrement())
-  evento  String           @map("evento") @db.VarChar(40)
-  canalId Int              @map("canal_id")
-  canal   CanalNotificacao @relation(fields: [canalId], references: [id], onDelete: Cascade)
-
-  @@unique([evento, canalId])
-  @@map("inscricao_notificacao")
-}
-
-model LogNotificacao {
-  id             Int              @id @default(autoincrement())
-  evento         String           @map("evento") @db.VarChar(40)
-  canalId        Int              @map("canal_id")
-  canal          CanalNotificacao @relation(fields: [canalId], references: [id], onDelete: Restrict)
-  dataReferencia DateTime         @map("data_referencia") @db.Date
-  status         String           @map("status") @db.VarChar(15)
-  tentativas     Int              @default(0) @map("tentativas")
-  erro           String?          @map("erro")
-  enviadoEm      DateTime?        @map("enviado_em")
-  createdAt      DateTime         @default(now()) @map("created_at")
-  updatedAt      DateTime         @default(now()) @updatedAt @map("updated_at")
-
-  @@unique([evento, canalId, dataReferencia])
-  @@map("log_notificacao")
 }
