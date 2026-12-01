@@ -6,8 +6,9 @@ import {
 import prisma from '../lib/prisma.js'
 import { TransactionOptions } from '../lib/transaction.js'
 import { formatCurrencyBr, parseValorEstimado } from '../utils/currency.js'
+import { mapLeadToResponse } from '../utils/leadMapper.js'
 import { mapNegocioToResponse, negocioInclude } from '../utils/negocioMapper.js'
-import { parseUsuarioIdFilter } from '../utils/usuarioFilter.js'
+import { buildLeadUsuarioWhere, parseUsuarioIdFilter } from '../utils/usuarioFilter.js'
 import {
   calcularTempoMedioPorEtapa,
   registrarEntradaEtapa,
@@ -174,7 +175,7 @@ export const listNegocios = async (query = {}) => {
 
 
 export const listNegociosFunil = async (query = {}) => {
-  const usuarioId = parseUsuarioIdFilter(query.usuarioId)
+  const usuarioId = parseUsuarioIdFilter(query)
   const nome = normalizeString(query.nome)
   const cnpj = normalizeString(query.cnpj)
   const empresa = normalizeString(query.empresa)
@@ -216,7 +217,7 @@ export const listNegociosFunil = async (query = {}) => {
   const leadsWhere = {
     status: 'Ativo',
     etapaFunil: { ordem: { lt: 4 } },
-    ...(usuarioId ? { usuarioId } : {}),
+    ...buildLeadUsuarioWhere(usuarioId),
     ...(nome ? { nome: { contains: nome, mode: 'insensitive' } } : {}),
     ...(cnpj ? { cnpj: { contains: cnpj, mode: 'insensitive' } } : {}),
     ...(empresa ? { empresa: { contains: empresa, mode: 'insensitive' } } : {}),
@@ -250,6 +251,7 @@ export const listNegociosFunil = async (query = {}) => {
       where: leadsWhere,
       include: {
         usuario: { select: { id: true, nome: true, avatarUrl: true } },
+        responsaveis: { select: { id: true, nome: true, avatarUrl: true } },
         tarefas: {
           where: { status: 'Pendente' },
           select: { id: true, dataPrazo: true },
@@ -273,6 +275,7 @@ export const listNegociosFunil = async (query = {}) => {
     const ultimaEntrada = lead.historicoEtapas?.[0]?.entradaEm || lead.createdAt
     const diasNaEtapa = Math.floor((agora - new Date(ultimaEntrada).getTime()) / MS_PER_DAY)
     const pendingDates = collectLeadPendingDates(lead.tarefas || [])
+    const leadBase = mapLeadToResponse(lead)
 
     return {
       id: `lead_${lead.id}`,
@@ -284,10 +287,10 @@ export const listNegociosFunil = async (query = {}) => {
       lead: lead.nome,
       empresa: lead.empresa,
       cidade: lead.cidade,
-      responsavel: lead.usuario?.nome ?? 'Sem responsável',
-      responsaveis: lead.usuario ? [{ id: lead.usuario.id, nome: lead.usuario.nome }] : [],
-      responsaveisIds: lead.usuarioId ? [lead.usuarioId] : [],
-      usuarioId: lead.usuarioId,
+      responsavel: leadBase.responsavel ?? 'Sem responsável',
+      responsaveis: leadBase.responsaveis,
+      responsaveisIds: leadBase.responsaveisIds,
+      usuarioId: leadBase.usuarioId,
       etapaFunilId: lead.etapaFunilId,
       valor: null,
       valorEstimado: 0,

@@ -1,25 +1,30 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   DndContext,
   DragOverlay,
   KeyboardSensor,
   PointerSensor,
   closestCenter,
+  pointerWithin,
+  rectIntersection,
+  useDroppable,
   useSensor,
   useSensors,
 } from '@dnd-kit/core'
-import { ArrowUp, ArrowDown, Maximize2, Minimize2, Plus } from 'lucide-react'
+import { ArrowUp, ArrowDown, Maximize2, Minimize2, Plus, XCircle } from 'lucide-react'
 import Header from '../components/layout/Header'
 import FiltroResponsavel from '../components/filtros/FiltroResponsavel'
 import FunilColuna from '../components/funil/FunilColuna'
 import ModalMudancaEtapaFunil from '../components/negocios/ModalMudancaEtapaFunil'
 import ModalCriarNegocioProposta from '../components/negocios/ModalCriarNegocioProposta'
 import ModalGanharLead from '../components/negocios/ModalGanharLead'
+import ModalMarcarPerdida from '../components/negocios/ModalMarcarPerdida'
 import { fetchEtapasFunil } from '../services/etapasService'
 import { fetchNegociosFunil, updateNegocio } from '../services/negociosService'
 import { fetchLeads, mudarEtapaLead } from '../services/leadsService'
 import { createInteracaoForNegocio } from '../services/interacoesService'
 import {
+  FUNIL_ZONA_PERDIDO_ID,
   buildUpdatePayload,
   findEtapaOrigem,
   resolveEtapaDestino,
@@ -107,6 +112,57 @@ function FunilOverlayCard({ negocio, isMinimized = false }) {
   );
 }
 
+function FunilZonaPerdido({ activeCard, isBlocked = false }) {
+  const { setNodeRef, isOver } = useDroppable({
+    id: FUNIL_ZONA_PERDIDO_ID,
+    data: { zonaPerdido: true },
+  })
+
+  const isDragging = Boolean(activeCard)
+  const isLead = activeCard?.tipoCard === 'lead'
+
+  let title = 'Marcar como perdido'
+  let subtitle = 'Arraste um card ou lead até aqui'
+
+  if (isDragging) {
+    if (isBlocked) {
+      title = 'Ação indisponível'
+      subtitle = 'Pós Venda não pode ser perdido'
+    } else if (isLead) {
+      title = 'Desqualificar lead'
+      subtitle = isOver ? 'Solte para selecionar o motivo' : 'Solte aqui para desqualificar'
+    } else {
+      title = 'Marcar como perdido'
+      subtitle = isOver ? 'Solte para selecionar o motivo' : 'Solte aqui para marcar perda'
+    }
+  }
+
+  const stateClass = [
+    'funilLostZone',
+    isDragging ? 'isDragging' : '',
+    isOver && !isBlocked ? 'isOver' : '',
+    isDragging && isBlocked ? 'isBlocked' : '',
+  ]
+    .filter(Boolean)
+    .join(' ')
+
+  return (
+    <div
+      ref={setNodeRef}
+      className={stateClass}
+      aria-label="Área para marcar card ou lead como perdido"
+    >
+      <div className="funilLostZoneIcon" aria-hidden="true">
+        <XCircle size={20} />
+      </div>
+      <div className="funilLostZoneText">
+        <strong>{title}</strong>
+        <span>{subtitle}</span>
+      </div>
+    </div>
+  )
+}
+
 function Funil({
   onNewNegocio,
   onViewNegocio,
@@ -125,7 +181,7 @@ function Funil({
     temperatura: '',
     usuarioId: ''
   })
-  const [responsavelFilter, setResponsavelFilter] = useState({})
+  const appliedFiltersRef = useRef({})
   const [isAdvancedFiltersOpen, setIsAdvancedFiltersOpen] = useState(false)
   const [isCardsMinimized, setIsCardsMinimized] = useState(false)
   const [loading, setLoading] = useState(true)
@@ -134,6 +190,7 @@ function Funil({
   const [mudancaEtapaModal, setMudancaEtapaModal] = useState(null)
   const [criarNegocioModal, setCriarNegocioModal] = useState(null)
   const [ganharModal, setGanharModal] = useState(null)
+  const [perdaModal, setPerdaModal] = useState(null)
   const [users, setUsers] = useState([])
   const [leadOptionsSource, setLeadOptionsSource] = useState([])
 
@@ -142,12 +199,13 @@ function Funil({
     useSensor(KeyboardSensor)
   )
 
-  const loadFunil = useCallback(async ({ silent = false } = {}) => {
+  const loadFunil = useCallback(async ({ silent = false, filtersOverride } = {}) => {
     if (!silent) setLoading(true)
     setError('')
     try {
+      const activeFilters = filtersOverride ?? appliedFiltersRef.current
       const [funilResponse, etapasData] = await Promise.all([
-        fetchNegociosFunil({ usuarioId: responsavelFilter || undefined }),
+        fetchNegociosFunil(activeFilters),
         fetchEtapasFunil(),
       ])
       setFunil(funilResponse.funil ?? funilResponse)
@@ -158,7 +216,7 @@ function Funil({
     } finally {
       if (!silent) setLoading(false)
     }
-  }, [responsavelFilter])
+  }, [])
 
   useEffect(() => {
     loadFunil()
@@ -249,6 +307,40 @@ function Funil({
     setActiveCard(negocio ?? null)
   }
 
+  const handleDragCancel = () => {
+    setActiveCard(null)
+  }
+
+  const collisionDetectionStrategy = useCallback((args) => {
+    const lostContainers = args.droppableContainers.filter(
+      (container) => container.id === FUNIL_ZONA_PERDIDO_ID
+    )
+    if (lostContainers.length > 0) {
+      const lostCollisions = args.pointerCoordinates
+        ? pointerWithin({ ...args, droppableContainers: lostContainers })
+        : rectIntersection({ ...args, droppableContainers: lostContainers })
+      if (lostCollisions.length > 0) {
+        return lostCollisions
+      }
+    }
+
+    const stageContainers = args.droppableContainers.filter(
+      (container) => container.id !== FUNIL_ZONA_PERDIDO_ID
+    )
+    return closestCenter({ ...args, droppableContainers: stageContainers })
+  }, [])
+
+  const activeEtapaOrigem = useMemo(
+    () => (activeCard ? findEtapaOrigem(activeCard.id, funil, etapasAtivas) : null),
+    [activeCard, funil, etapasAtivas]
+  )
+
+  const isActiveCardPerdaBloqueada = Boolean(
+    activeCard &&
+      (isEtapaVendida(activeEtapaOrigem || activeCard.etapa) ||
+        etapaOrdemPorNome[activeEtapaOrigem] === 6)
+  )
+
   const podeMudarEtapa = (card, etapaOrigem, etapaDestino) => {
     const ordemOrigem = etapaOrdemPorNome[etapaOrigem]
     const ordemDestino = etapaOrdemPorNome[etapaDestino]
@@ -275,14 +367,29 @@ function Funil({
   const handleDragEnd = async (event) => {
     setActiveCard(null)
     const { active, over } = event
-    if (!over || mudancaEtapaModal || criarNegocioModal || ganharModal) return
+    if (!over || mudancaEtapaModal || criarNegocioModal || ganharModal || perdaModal) return
 
-    const etapaDestino = resolveEtapaDestino(over.id, funil, etapasAtivas)
     const etapaOrigem = findEtapaOrigem(active.id, funil, etapasAtivas)
     const card = active.data.current?.negocio ?? findNegocio(active.id)
     if (!card) return
 
     const ordemOrigem = etapaOrdemPorNome[etapaOrigem]
+
+    if (over.id === FUNIL_ZONA_PERDIDO_ID) {
+      if (isEtapaVendida(etapaOrigem || card.etapa) || ordemOrigem === 6) {
+        setError(
+          card.tipoCard === 'lead'
+            ? 'Leads na etapa de Pós Venda / Fechado não podem ser desqualificados.'
+            : 'Negócios na etapa de Pós Venda / Fechado não podem ser marcados como perdidos.'
+        )
+        return
+      }
+      setError('')
+      setPerdaModal(card)
+      return
+    }
+
+    const etapaDestino = resolveEtapaDestino(over.id, funil, etapasAtivas)
     const ordemDestino = etapaOrdemPorNome[etapaDestino]
 
     if (!podeMudarEtapa(card, etapaOrigem, etapaDestino)) {
@@ -337,21 +444,12 @@ function Funil({
   }
 
   const applyFilters = async () => {
-    try {
-      setLoading(true)
-      setError('')
-
-      const data = await fetchNegociosFunil({
-        ...filters,
-        usuarioId: filters.usuarioId || undefined,
-      })
-
-      setFunil(data.funil ?? data)
-    } catch (requestError) {
-      setError(requestError.message)
-    } finally {
-      setLoading(false)
+    const nextFilters = {
+      ...filters,
+      usuarioId: filters.usuarioId || undefined,
     }
+    appliedFiltersRef.current = nextFilters
+    await loadFunil({ filtersOverride: nextFilters })
   }
 
   return (
@@ -457,9 +555,10 @@ function Funil({
       ) : (
         <DndContext
           sensors={sensors}
-          collisionDetection={closestCenter}
+          collisionDetection={collisionDetectionStrategy}
           onDragStart={handleDragStart}
           onDragEnd={handleDragEnd}
+          onDragCancel={handleDragCancel}
         >
           <div className="kanbanBoard">
             <section className="kanban">
@@ -489,10 +588,22 @@ function Funil({
               })}
             </section>
           </div>
+          <FunilZonaPerdido activeCard={activeCard} isBlocked={isActiveCardPerdaBloqueada} />
           <DragOverlay dropAnimation={null}>
             {activeCard ? <FunilOverlayCard negocio={activeCard} isMinimized={isCardsMinimized} /> : null}
           </DragOverlay>
         </DndContext>
+      )}
+      {perdaModal && (
+        <ModalMarcarPerdida
+          negocio={perdaModal}
+          currentUser={currentUser}
+          onClose={() => setPerdaModal(null)}
+          onSuccess={async () => {
+            setPerdaModal(null)
+            await loadFunil({ silent: true })
+          }}
+        />
       )}
       {criarNegocioModal && (
         <ModalCriarNegocioProposta

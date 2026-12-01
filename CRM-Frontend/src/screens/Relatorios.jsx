@@ -296,14 +296,6 @@ function Relatorios() {
             />
           )}
 
-          {relatorio.termometroMej && (
-            <TermometroMejCard
-              termometro={relatorio.termometroMej}
-              loading={false}
-              isAdmin={false}
-            />
-          )}
-
           {mostrarEstatisticasPerdas && (
             <section className="panel reportLossStats">
               <div className="reportLossStatsHeader">

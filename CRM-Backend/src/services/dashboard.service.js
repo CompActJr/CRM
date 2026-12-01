@@ -3,6 +3,7 @@ import prisma from '../lib/prisma.js'
 import { formatCurrencyBr } from '../utils/currency.js'
 import { NEGOCIO_PERDIDO_INTERACAO_PREFIX } from '../config/constants.js'
 import { isTermometroSyncRunning, syncTermometroMej } from './portalBjScraper.service.js'
+import { getEtapasPosVendaIds } from './etapas.service.js'
 import {
   buildEtapaEvento,
   buildInteracaoEvento,
@@ -65,11 +66,11 @@ export const getDashboardStats = async (query = {}) => {
     dataCriacao: { gte: dataInicio, lte: dataFim },
   }
 
-  const etapaFechado = await prisma.etapaFunil.findFirst({ where: { nome: 'Fechado' } })
+  const etapasFechadasIds = await getEtapasPosVendaIds()
   const negocioEmAndamentoWhere = {
     ...negocioWhere,
     motivoPerdaId: null,
-    ...(etapaFechado ? { etapaFunilId: { not: etapaFechado.id } } : {}),
+    ...(etapasFechadasIds.length > 0 ? { etapaFunilId: { notIn: etapasFechadasIds } } : {}),
   }
 
   const [
@@ -85,13 +86,16 @@ export const getDashboardStats = async (query = {}) => {
     prisma.lead.count({ where: leadWhere }),
     prisma.lead.count({ where: { ...leadWhere, status: 'Ativo' } }),
     prisma.negocio.count({ where: negocioWhere }),
-    prisma.negocio.findMany({
-      where: {
-        ...negocioWhere,
-        etapaFunil: { nome: 'Fechado' },
-      },
-      select: { valorEstimado: true },
-    }),
+    etapasFechadasIds.length > 0
+      ? prisma.negocio.findMany({
+        where: {
+          ...negocioWhere,
+          motivoPerdaId: null,
+          etapaFunilId: { in: etapasFechadasIds },
+        },
+        select: { valorEstimado: true },
+      })
+      : Promise.resolve([]),
     prisma.lead.findMany({
       where: leadWhere,
       select: { dataCadastro: true, status: true },

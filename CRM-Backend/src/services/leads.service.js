@@ -2,7 +2,7 @@ import { ErrorMessages, isEtapaPosVenda } from '../config/constants.js'
 import prisma from '../lib/prisma.js'
 import { TransactionOptions } from '../lib/transaction.js'
 import { parseDateInput, toDateOnlyInstant } from '../utils/date.js'
-import { parseUsuarioIdFilter } from '../utils/usuarioFilter.js'
+import { buildLeadUsuarioWhere, parseUsuarioIdFilter } from '../utils/usuarioFilter.js'
 import {
   leadIncludeDetail,
   leadIncludeUsuario,
@@ -160,10 +160,7 @@ export const listLeads = async (query = {}) => {
   const where = {}
 
   if (usuarioId) {
-    where.OR = [
-      { responsaveis: { some: { id: usuarioId } } },
-      { usuarioId: usuarioId },
-    ]
+    Object.assign(where, buildLeadUsuarioWhere(usuarioId))
   }
 
   if (nome) {

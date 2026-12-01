@@ -1,3 +1,5 @@
+export const FUNIL_ZONA_PERDIDO_ID = '__funil_zona_perdido__'
+
 export const isEtapaPerdida = (nomeEtapa) =>
   nomeEtapa?.normalize('NFD').replace(/[\u0300-\u036f]/g, '').trim().toLowerCase() === 'perdida'
 

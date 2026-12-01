@@ -1,6 +1,6 @@
 import { NEGOCIO_PERDIDO_INTERACAO_PREFIX } from '../config/constants.js'
 import prisma from '../lib/prisma.js'
-import { parseUsuarioIdFilter } from '../utils/usuarioFilter.js'
+import { buildLeadUsuarioWhere, parseUsuarioIdFilter } from '../utils/usuarioFilter.js'
 
 const MS_PER_DAY = 1000 * 60 * 60 * 24
 const MS_PER_HOUR = 1000 * 60 * 60
@@ -292,7 +292,7 @@ const getWhereClauses = (query) => {
   const usuarioId = parseUsuarioIdFilter(query)
   const leadAttributes = query.lead?.is ?? query.lead ?? {}
   const leadWhere = {
-    ...(usuarioId ? { usuarioId } : {}),
+    ...buildLeadUsuarioWhere(usuarioId),
     ...leadAttributes,
   }
   const negocioWhere = {
