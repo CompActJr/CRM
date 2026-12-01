@@ -11,7 +11,7 @@ export const getStats = async (request, response, next) => {
 
 export const getAtividades = async (request, response, next) => {
   try {
-    const atividades = await dashboardService.getDashboardAtividades(request.headers['x-usuario-id'])
+    const atividades = await dashboardService.getDashboardAtividades(request.user?.id)
     response.json(atividades)
   } catch (error) {
     next(error)

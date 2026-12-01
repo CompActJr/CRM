@@ -1,6 +1,4 @@
-import { ApiConfig } from '../config/api.js'
-import { apiRequest } from './apiClient.js'
-import { buildUsuarioFilterQuery } from '../utils/queryParams.js'
+import { apiDownload, apiRequest } from './apiClient.js'
 import { buildLeadFilterQuery } from '../utils/queryParams.js'
 
 export const fetchLeads = (params) => apiRequest(`/leads${buildLeadFilterQuery(params)}`)
@@ -30,34 +28,15 @@ export const deleteLead = (id) =>
     method: 'DELETE',
   })
 
-export const downloadLeadsImportTemplate = async () => {
-  const response = await fetch(`${ApiConfig.baseUrl}/leads/import/template`)
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}))
-    throw new Error(data.message || 'Erro ao baixar modelo')
-  }
-  const blob = await response.blob()
-  const url = window.URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = 'modelo-importacao-leads.xlsx'
-  document.body.appendChild(link)
-  link.click()
-  link.remove()
-  window.URL.revokeObjectURL(url)
-}
+export const downloadLeadsImportTemplate = () =>
+  apiDownload('/leads/import/template', 'modelo-importacao-leads.xlsx')
 
-export const importLeads = async (file, rule) => {
+export const importLeads = (file, rule) => {
   const formData = new FormData()
   formData.append('file', file)
   formData.append('rule', rule)
-  const response = await fetch(`${ApiConfig.baseUrl}/leads/import`, {
+  return apiRequest('/leads/import', {
     method: 'POST',
     body: formData,
   })
-  const data = await response.json().catch(() => ({}))
-  if (!response.ok) {
-    throw new Error(data.message || 'Erro na importação')
-  }
-  return data
 }

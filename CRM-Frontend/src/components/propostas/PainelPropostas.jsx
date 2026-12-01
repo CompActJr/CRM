@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react'
-import { Download, Edit, PenLine, Plus, Trash2, X, Eye } from 'lucide-react'
+import { useCallback, useEffect, useRef, useState } from 'react'
+import { Download, Edit, Eye, Paperclip, PenLine, Plus, Trash2, X } from 'lucide-react'
 import SearchableSelect from '../common/SearchableSelect'
 import {
   createProposta,
@@ -7,12 +7,26 @@ import {
   downloadPropostaPdf,
   fetchPropostasByNegocio,
   updateProposta,
-  getPropostaAnexoUrl,
-  uploadPropostaAnexo,
-  deletePropostaAnexo
 } from '../../services/propostasService'
+import {
+  deleteArquivo,
+  downloadArquivo,
+  uploadArquivo,
+  viewArquivo,
+} from '../../services/arquivosService'
 import { fetchUsuariosOpcoes } from '../../services/usuariosService'
 import { formatValorFromAmount, maskValorInput, parseValorInputToAmount } from '../../utils/currencyInput'
+import { isAdministrador } from '../../utils/userAccess'
+
+const MAX_ARQUIVO_BYTES = 25 * 1024 * 1024
+
+const formatFileSize = (bytes) => {
+  const num = Number(bytes) || 0
+  if (num >= 1024 * 1024) {
+    return `${(num / (1024 * 1024)).toFixed(1)} MB`
+  }
+  return `${Math.max(1, Math.round(num / 1024))} KB`
+}
 
 const PropostaStatusOptions = [
   { value: 'Rascunho', label: 'Rascunho' },
@@ -58,8 +72,10 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
   const [propostas, setPropostas] = useState([])
   const [usuarios, setUsuarios] = useState([])
   const [form, setForm] = useState(buildEmptyForm(currentUser))
-  const [anexo, setAnexo] = useState(null)
-  const [hasAnexo, setHasAnexo] = useState(false)
+  const [selectedFiles, setSelectedFiles] = useState([])
+  const [existingArquivos, setExistingArquivos] = useState([])
+  const [deletingArquivoId, setDeletingArquivoId] = useState(null)
+  const fileInputRef = useRef(null)
   const [editingId, setEditingId] = useState(null)
   const [formTab, setFormTab] = useState('dados')
   const [showForm, setShowForm] = useState(false)
@@ -105,12 +121,19 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
     }
   }, [currentUser, editingId])
 
+  const clearFileInput = () => {
+    if (fileInputRef.current) {
+      fileInputRef.current.value = ''
+    }
+  }
+
   const resetForm = () => {
     setForm(buildEmptyForm(currentUser))
     setEditingId(null)
     setFormTab('dados')
-    setAnexo(null)
-    setHasAnexo(false)
+    setSelectedFiles([])
+    setExistingArquivos([])
+    clearFileInput()
     setShowForm(false)
   }
 
@@ -122,8 +145,9 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
     setEditingId(null)
     setFormTab('dados')
     setForm(buildEmptyForm(currentUser))
-    setAnexo(null)
-    setHasAnexo(false)
+    setSelectedFiles([])
+    setExistingArquivos([])
+    clearFileInput()
     setShowForm(true)
   }
 
@@ -131,9 +155,40 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
     setEditingId(proposta.id)
     setFormTab('dados')
     setForm(buildFormFromProposta(proposta, currentUser))
-    setAnexo(null)
-    setHasAnexo(Boolean(proposta.anexoPath))
+    setSelectedFiles([])
+    setExistingArquivos(proposta.arquivos ?? [])
+    clearFileInput()
     setShowForm(true)
+  }
+
+  const handleFilesChange = (event) => {
+    const picked = Array.from(event.target.files ?? [])
+    event.target.value = ''
+    if (picked.length === 0) return
+
+    const oversized = picked.find((file) => file.size > MAX_ARQUIVO_BYTES)
+    if (oversized) {
+      setError(`O arquivo "${oversized.name}" ultrapassa o limite de 25 MB.`)
+      return
+    }
+
+    setError('')
+    setSelectedFiles((previous) => {
+      const seen = new Set(previous.map((file) => `${file.name}:${file.size}:${file.lastModified}`))
+      const next = [...previous]
+      for (const file of picked) {
+        const key = `${file.name}:${file.size}:${file.lastModified}`
+        if (!seen.has(key)) {
+          seen.add(key)
+          next.push(file)
+        }
+      }
+      return next
+    })
+  }
+
+  const handleRemoveSelectedFile = (indexToRemove) => {
+    setSelectedFiles((previous) => previous.filter((_, index) => index !== indexToRemove))
   }
 
   const handleChange = (event) => {
@@ -161,7 +216,6 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
         dataProposta: form.dataProposta,
         usuarioId: Number(form.usuarioId),
         observacoes: form.observacoes,
-        anexo: form.anexo,
       }
       let propostaId = editingId
       if (editingId) {
@@ -171,8 +225,23 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
         propostaId = propostaCriada.id
         setEditingId(propostaId)
       }
-      if (anexo)
-        await uploadPropostaAnexo(propostaId, anexo)
+
+      if (selectedFiles.length > 0) {
+        const remainingFiles = [...selectedFiles]
+        try {
+          for (const file of selectedFiles) {
+            const uploaded = await uploadArquivo(file, { propostaId })
+            setExistingArquivos((previous) => [...previous, uploaded])
+            remainingFiles.shift()
+          }
+          setSelectedFiles([])
+        } catch (uploadError) {
+          setSelectedFiles(remainingFiles)
+          await loadPropostas()
+          throw uploadError
+        }
+      }
+
       resetForm()
       await loadPropostas()
     } catch (requestError) {
@@ -207,34 +276,37 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
     }
   }
 
-  const handleViewAnexo = async (propostaId) => {
-    const newWindow = window.open('', '_blank')
+  const handleViewArquivo = async (arquivo) => {
+    setError('')
     try {
-      const data = await getPropostaAnexoUrl(propostaId)
-      if (!data.url) {
-        throw new Error('Anexo não encontrado')
-      }
-      if (newWindow) {
-        newWindow.location.href = data.url
-      } else {
-        window.location.href = data.url
-      }
+      await viewArquivo(arquivo.id, arquivo.nomeOriginal)
     } catch (requestError) {
       setError(requestError.message)
     }
   }
 
-  const handleDeleteAnexo = async (editingId) => {
-    if (!editingId) return
-    const confirmed = window.confirm('Remover o documento anexado permanentemente?')
-    if (!confirmed) return
+  const handleDownloadArquivo = async (arquivo) => {
+    setError('')
     try {
-      await deletePropostaAnexo(editingId)
-      setHasAnexo(false)
-      setAnexo(null)
+      await downloadArquivo(arquivo.id, arquivo.nomeOriginal)
+    } catch (requestError) {
+      setError(requestError.message)
+    }
+  }
+
+  const handleDeleteArquivo = async (arquivo) => {
+    const confirmed = window.confirm(`Remover o documento "${arquivo.nomeOriginal}" permanentemente?`)
+    if (!confirmed) return
+    setDeletingArquivoId(arquivo.id)
+    setError('')
+    try {
+      await deleteArquivo(arquivo.id)
+      setExistingArquivos((previous) => previous.filter((item) => item.id !== arquivo.id))
       await loadPropostas()
     } catch (requestError) {
       setError(requestError.message)
+    } finally {
+      setDeletingArquivoId(null)
     }
   }
 
@@ -315,39 +387,95 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
                 required
               />
               <label className="inputGroup">
-                <span>Anexo</span>
-                    <input
-                    type="file"
-                    accept=".png,.jpg,.jpeg,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
-                    onChange={(event) => setAnexo(event.target.files?.[0] ?? null)}
-                    />
-                  <small>Formatos aceitos: .png, .jpg, .jpeg, .pdf, .doc, .docx, .xls, .xlsx, .ppt, .pptx
-                    <br />
-                    Tamanho limite: 15MB
-                  </small>
+                <span>Anexos</span>
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  accept=".png,.jpg,.jpeg,.pdf,.txt,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
+                  onChange={handleFilesChange}
+                />
+                <small>
+                  Formatos aceitos: .png, .jpg, .jpeg, .pdf, .txt, .doc, .docx, .xls, .xlsx, .ppt, .pptx
+                  <br />
+                  Tamanho limite: 25MB por arquivo
+                </small>
               </label>
-              {anexo && (
-                  <p className="fullLine">Arquivo selecionado: {anexo.name}</p>
-              )}
-              {hasAnexo && (
-                  <p className="fullLine">Esta proposta já possui um documento anexado.</p>
-              )}
-              {hasAnexo && editingId && (
-                  <div className="fullLine">
-                    <button
-                        type="button"
-                        className="secondaryBtn"
-                        onClick={() => handleViewAnexo(editingId)}>
-                      Visualizar documento
-                    </button>
-
-                    <button
-                        type="button"
-                        className="secondaryBtn"
-                        onClick={() => handleDeleteAnexo(editingId)}>
-                      Remover documento
-                    </button>
+              {selectedFiles.length > 0 && (
+                <div className="fullLine">
+                  <div className="propostaAnexosList">
+                    {selectedFiles.map((file, index) => (
+                      <div
+                        className="propostaAnexoItem"
+                        key={`${file.name}-${file.size}-${file.lastModified}`}
+                      >
+                        <span className="propostaAnexoName">
+                          <Paperclip size={14} />
+                          {file.name} ({formatFileSize(file.size)}) — pronto para enviar
+                        </span>
+                        <div className="propostaAnexoActions">
+                          <button
+                            type="button"
+                            className="propostaCardAction"
+                            title="Remover da fila"
+                            onClick={() => handleRemoveSelectedFile(index)}
+                          >
+                            <X size={15} />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
                   </div>
+                </div>
+              )}
+              {existingArquivos.length > 0 && (
+                <div className="fullLine">
+                  <div className="propostaAnexosList">
+                    {existingArquivos.map((arquivo) => {
+                      const canDelete =
+                        isAdministrador(currentUser) ||
+                        Number(currentUser?.id) === Number(arquivo.usuarioId)
+
+                      return (
+                        <div className="propostaAnexoItem" key={arquivo.id}>
+                          <span className="propostaAnexoName">
+                            <Paperclip size={14} />
+                            {arquivo.nomeOriginal} ({formatFileSize(arquivo.tamanhoBytes)})
+                          </span>
+                          <div className="propostaAnexoActions">
+                            <button
+                              type="button"
+                              className="propostaCardAction"
+                              title="Visualizar documento"
+                              onClick={() => handleViewArquivo(arquivo)}
+                            >
+                              <Eye size={15} />
+                            </button>
+                            <button
+                              type="button"
+                              className="propostaCardAction"
+                              title="Baixar documento"
+                              onClick={() => handleDownloadArquivo(arquivo)}
+                            >
+                              <Download size={15} />
+                            </button>
+                            {canDelete && (
+                              <button
+                                type="button"
+                                className="propostaCardAction"
+                                title="Remover documento"
+                                disabled={deletingArquivoId === arquivo.id}
+                                onClick={() => handleDeleteArquivo(arquivo)}
+                              >
+                                <Trash2 size={15} />
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      )
+                    })}
+                  </div>
+                </div>
               )}
             </div>
           )}
@@ -417,6 +545,37 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
                         </p>
                     )}
 
+                    {proposta.arquivos?.length > 0 && (
+                      <div className="propostaAnexosList">
+                        {proposta.arquivos.map((arquivo) => (
+                          <div className="propostaAnexoItem" key={arquivo.id}>
+                            <span className="propostaAnexoName">
+                              <Paperclip size={14} />
+                              {arquivo.nomeOriginal}
+                            </span>
+                            <div className="propostaAnexoActions">
+                              <button
+                                type="button"
+                                className="propostaCardAction"
+                                title="Visualizar anexo"
+                                onClick={() => handleViewArquivo(arquivo)}
+                              >
+                                <Eye size={15} />
+                              </button>
+                              <button
+                                type="button"
+                                className="propostaCardAction"
+                                title="Baixar anexo"
+                                onClick={() => handleDownloadArquivo(arquivo)}
+                              >
+                                <Download size={15} />
+                              </button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+
                     <div className="propostaCardFooter">
                       {responsavel && (
                           <span>Responsável: {responsavel}</span>
@@ -448,16 +607,6 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
                             onClick={() => handleDelete(proposta)}
                         >
                           <Trash2 size={16} />
-                        </button>
-
-                        <button
-                            type="button"
-                            className="propostaCardAction"
-                            title={proposta.anexoPath ? 'Visualizar anexo' : 'Sem anexo'}
-                            disabled={!proposta.anexoPath}
-                            onClick={() => handleViewAnexo(proposta.id)}
-                        >
-                          <Eye size={16} />
                         </button>
                       </div>
                     </div>

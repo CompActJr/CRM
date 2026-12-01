@@ -1,5 +1,5 @@
-// O banco remoto (Supabase) responde com latência alta; as transações interativas
-// que encadeiam várias queries precisam de mais folga que o padrão de 5s.
+// As transações interativas que encadeiam várias queries usam margem
+// confortável acima do padrão de 5s do Prisma.
 export const TransactionOptions = {
   maxWait: 10000,
   timeout: 20000,

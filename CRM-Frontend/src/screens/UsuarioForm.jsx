@@ -86,7 +86,7 @@ function UsuarioForm({ setScreen, usuarioId }) {
           senha: '',
           cargo: usuario.cargo ?? '',
           perfil: usuario.perfil ?? 'Usuário',
-          avatar: usuario.avatar ?? '',
+          avatar: null,
           ativarMetaLeads: Boolean(usuario.ativarMetaLeads),
           ativarMetaEntradasContato: Boolean(usuario.ativarMetaEntradasContato),
           ativarMetaDiagnosticos: Boolean(usuario.ativarMetaDiagnosticos),
@@ -142,24 +142,23 @@ function UsuarioForm({ setScreen, usuarioId }) {
       }
       if (isEditing) {
         await updateUsuario(usuarioId, payload)
-        if (form.avatar) {
+        if (form.avatar instanceof File) {
           await uploadUsuarioAvatar(usuarioId, form.avatar)
         }
       } else {
-        if (form.avatar) {
+        if (form.avatar instanceof File) {
           const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
-          if(!allowedTypes.includes(form.avatar.type)) {
+          if (!allowedTypes.includes(form.avatar.type)) {
             setError('Formato de arquivo inválido')
             return
           }
           if (form.avatar.size > 15 * 1024 * 1024) {
-            setError('Tamanho de aquivo inválido (MÁX: 15MB)')
+            setError('Tamanho de arquivo inválido (MÁX: 15MB)')
             return
           }
-
         }
         const usuario = await createUsuario({ ...payload, senha: form.senha })
-        if (form.avatar) {
+        if (form.avatar instanceof File) {
           await uploadUsuarioAvatar(usuario.id, form.avatar)
         }
       }

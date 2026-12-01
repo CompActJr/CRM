@@ -1,26 +1,13 @@
 import { ErrorMessages } from '../config/constants.js'
-import prisma from '../lib/prisma.js'
 
-export const canEditUsuario = async (request, response, next) => {
+export const canEditUsuario = (request, _response, next) => {
   try {
-    const rawRequesterId = request.headers['x-usuario-id']
-    const requesterId = Number(rawRequesterId)
+    const requester = request.user
     const targetId = Number(request.params.id)
 
-    if (!rawRequesterId || Number.isNaN(requesterId) || requesterId < 1) {
-      const error = new Error(ErrorMessages.accessDenied)
-      error.statusCode = 403
-      throw error
-    }
-
-    const requester = await prisma.usuario.findUnique({
-      where: { id: requesterId },
-      select: { id: true, perfilAcesso: true },
-    })
-
-    if (!requester) {
-      const error = new Error(ErrorMessages.accessDenied)
-      error.statusCode = 403
+    if (!requester || !requester.ativo) {
+      const error = new Error(ErrorMessages.authRequired)
+      error.statusCode = 401
       throw error
     }
 

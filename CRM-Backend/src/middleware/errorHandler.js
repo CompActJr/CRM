@@ -1,8 +1,14 @@
 import { ErrorMessages } from '../config/constants.js'
 
-export const errorHandler = (error, _request, response, _next) => {
+export const errorHandler = (error, request, response, _next) => {
   if (error?.code === 'LIMIT_FILE_SIZE') {
-    response.status(400).json({ message: 'Arquivo muito grande. Limite de 5 MB.' })
+    const limitMb = request?.uploadMaxSizeMb || 25
+    response.status(400).json({ message: `Arquivo muito grande. Limite de ${limitMb} MB.` })
+    return
+  }
+
+  if (error?.code === 'LIMIT_UNEXPECTED_FILE') {
+    response.status(400).json({ message: 'Campo de upload inesperado.' })
     return
   }
 

@@ -24,7 +24,7 @@ import {
   parseNavigationPath,
 } from './utils/appNavigation'
 import { clearSessionUser, loadSessionUser, saveSessionUser } from './utils/authSession'
-import { fetchCurrentSession } from './services/authService'
+import { fetchCurrentSession, logout as logoutRequest } from './services/authService'
 import { adminOnlyScreens, isAdministrador } from './utils/userAccess'
 import './styles.css'
 
@@ -255,9 +255,20 @@ function App() {
   }
 
   const handleLogout = useCallback(() => {
+    logoutRequest().catch(() => {})
     clearSessionUser()
     setSessionUser(null)
     window.history.replaceState(null, '', window.location.pathname)
+  }, [])
+
+  useEffect(() => {
+    const handleUnauthorized = () => {
+      clearSessionUser()
+      setSessionUser(null)
+      window.history.replaceState(null, '', window.location.pathname)
+    }
+    window.addEventListener('crm:unauthorized', handleUnauthorized)
+    return () => window.removeEventListener('crm:unauthorized', handleUnauthorized)
   }, [])
 
   const handleUpdateSessionUser = useCallback((updatedUser) => {

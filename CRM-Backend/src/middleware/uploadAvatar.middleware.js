@@ -1,10 +1,11 @@
 import multer from 'multer'
+import { Config } from '../config/constants.js'
 
 const storage = multer.memoryStorage()
+const ALLOWED_MIME_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
 
 const fileFilter = (_request, file, callback) => {
-  const allowedTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif']
-  if (allowedTypes.includes(file.mimetype)) {
+  if (ALLOWED_MIME_TYPES.includes(file.mimetype)) {
     callback(null, true)
   } else {
     const error = new Error('Formato de arquivo inválido. Envie imagens JPG, PNG, WEBP ou GIF.')
@@ -13,10 +14,15 @@ const fileFilter = (_request, file, callback) => {
   }
 }
 
-export const uploadAvatarMiddleware = multer({
+const upload = multer({
   storage,
   limits: {
-    fileSize: 15 * 1024 * 1024, // 15MB
+    fileSize: Config.storage.maxAvatarBytes,
   },
   fileFilter,
 }).single('avatar')
+
+export const uploadAvatarMiddleware = (request, response, next) => {
+  request.uploadMaxSizeMb = Math.round(Config.storage.maxAvatarBytes / (1024 * 1024))
+  upload(request, response, next)
+}

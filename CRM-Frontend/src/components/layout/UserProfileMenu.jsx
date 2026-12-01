@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { isAdministrador } from '../../utils/userAccess'
 import { getPerfilLabel, getUserInitials } from '../../utils/userDisplay'
+import { resolveMediaUrl } from '../../config/api'
 import ModalMeuPerfil from '../usuarios/ModalMeuPerfil'
 
 const StatusMetaRegra = 'Status: Atingida (≥ 100%), Em Andamento (> 0% e < 100%) e Não Iniciada (0 registros).'
@@ -53,10 +54,11 @@ const MetasDesempenhoDocs = [
 
 function UserAvatar({ user, size, className = '' }) {
   const [imgError, setImgError] = useState(false)
+  const avatarSrc = resolveMediaUrl(user?.avatarUrl)
 
   useEffect(() => {
     setImgError(false)
-  }, [user?.avatarUrl])
+  }, [avatarSrc])
 
   const style = size
     ? { width: size, height: size, fontSize: `${Math.round(size * 0.38)}px` }
@@ -64,9 +66,9 @@ function UserAvatar({ user, size, className = '' }) {
 
   return (
     <div className={`avatar ${className}`} style={style}>
-      {user?.avatarUrl && !imgError ? (
+      {avatarSrc && !imgError ? (
         <img
-          src={user.avatarUrl}
+          src={avatarSrc}
           alt={user.nome}
           className="avatarImg"
           onError={() => setImgError(true)}
@@ -328,7 +330,7 @@ function UserProfileMenu({ currentUser, onLogout, setScreen, onUpdateUser }) {
                       Valor Total de Negócios em Andamento
                     </h4>
                     <p style={{ margin: '0 0 8px', fontSize: '13px', color: 'var(--color-text-secondary, #475569)' }}>
-                      Pipeline ativo atual: soma do valor estimado de todos os negócios que estão em etapas abertas do funil (desconsiderando etapas finais de "Fechado" e "Perdida").
+                      Pipeline ativo atual: soma do valor estimado dos negócios em etapas abertas do funil, sem incluir negócios marcados como perdidos ou fechados.
                     </p>
                   </div>
                 </>
@@ -380,7 +382,7 @@ function UserProfileMenu({ currentUser, onLogout, setScreen, onUpdateUser }) {
                     </p>
                     <ul style={{ margin: 0, paddingLeft: '18px', fontSize: '13px', color: 'var(--color-text-muted, #64748b)' }}>
                       <li><strong>Descarte de Lead:</strong> O lead recebe o status <em>Inativo</em> e sai do fluxo ativo de abordagem.</li>
-                      <li><strong>Negócio Perdido:</strong> A oportunidade é movida para a etapa <em>Perdida</em> com data de encerramento registrada.</li>
+                      <li><strong>Negócio Perdido:</strong> A oportunidade é marcada como perdida com o motivo selecionado; a etapa atual do funil é mantida.</li>
                     </ul>
                   </div>
 

@@ -36,12 +36,14 @@ function ModalMudancaEtapaFunil({
   etapaOrigem,
   etapaDestino,
   isLead = false,
+  allowHistoryCorrection = false,
   onClose,
   onConfirm,
 }) {
   const [tipo, setTipo] = useState('Registro')
   const [descricao, setDescricao] = useState(buildMudancaEtapaDescricao(etapaOrigem, etapaDestino, isLead))
   const [dataInteracao, setDataInteracao] = useState(toDateTimeLocalValue())
+  const [registrarHistoricoEtapa, setRegistrarHistoricoEtapa] = useState(true)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
 
@@ -60,7 +62,7 @@ function ModalMudancaEtapaFunil({
         tipo,
         descricao: descricao.trim(),
         dataInteracao,
-      })
+      }, registrarHistoricoEtapa)
       onClose()
     } catch (requestError) {
       setError(requestError.message)
@@ -114,13 +116,34 @@ function ModalMudancaEtapaFunil({
               />
             </label>
           </div>
+          {allowHistoryCorrection && (
+            <label className="stageHistoryOption">
+              <input
+                type="checkbox"
+                checked={registrarHistoricoEtapa}
+                onChange={(event) => setRegistrarHistoricoEtapa(event.target.checked)}
+              />
+              <span>
+                <strong>Registrar esta mudança no histórico de etapas</strong>
+                <small>
+                  {registrarHistoricoEtapa
+                    ? 'A nova passagem será adicionada ao histórico.'
+                    : 'Corrige o histórico: mantém a etapa escolhida desde sua primeira entrada e remove as passagens posteriores.'}
+                </small>
+              </span>
+            </label>
+          )}
           {error && <p className="formError">{error}</p>}
           <div className="modalActions">
             <button type="button" className="secondaryBtn" onClick={onClose}>
               {ModalLabels.cancelar}
             </button>
             <button type="submit" className="primaryBtn" disabled={saving}>
-              {saving ? ModalLabels.saving : ModalLabels.confirmar}
+              {saving
+                ? ModalLabels.saving
+                : !registrarHistoricoEtapa && allowHistoryCorrection
+                  ? 'Corrigir histórico e mover'
+                  : ModalLabels.confirmar}
             </button>
           </div>
         </form>

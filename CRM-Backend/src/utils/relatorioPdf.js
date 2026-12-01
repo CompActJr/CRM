@@ -8,6 +8,28 @@ const colors = {
   muted: '#64748b',
   rule: '#cbd5e1',
   hairline: '#e2e8f0',
+  red: '#dc2626',
+  amber: '#c2410c',
+  tableHeader: '#eff6ff',
+  bottleneckFill: '#2563eb',
+  bottleneckText: '#ffffff',
+  coldBadgeFill: '#fff7ed',
+  coldBadgeText: '#c2410c',
+}
+
+const isLeadColdAtMapping = (item, alertDays) => (
+  item.tipo === 'Lead'
+  && item.etapaAtual?.trim().toLocaleLowerCase('pt-BR') === 'mapeamento'
+  && (item.porEtapa?.Mapeamento?.dias ?? 0) >= alertDays
+)
+
+const drawColdBadge = (doc, x, y) => {
+  doc.save()
+    .roundedRect(x, y, 24, 10, 4)
+    .fill(colors.coldBadgeFill)
+  doc.font('Helvetica-Bold').fontSize(5.5).fillColor(colors.coldBadgeText)
+    .text('FRIO', x, y + 2.2, { width: 24, align: 'center', lineBreak: false })
+  doc.restore()
 }
 
 const formatDateBr = (isoDate) => {
@@ -108,12 +130,15 @@ const drawSummaryStrip = (doc, items, pageWidth) => {
   doc.y = startY + stripHeight + 6
 }
 
-const drawTableHeader = (doc, columns, pageWidth) => {
+const drawTableHeader = (doc, columns, pageWidth, { fillColor = null, fontSize = 7.5 } = {}) => {
   const headerY = doc.y
+  if (fillColor) {
+    doc.save().fillColor(fillColor).rect(MARGIN, headerY - 3, pageWidth, 18).fill().restore()
+  }
   columns.forEach((col) => {
     doc
       .font('Helvetica-Bold')
-      .fontSize(7.5)
+      .fontSize(fontSize)
       .fillColor(colors.muted)
       .text(col.label.toUpperCase(), col.x, headerY, {
         width: col.width,
@@ -185,6 +210,7 @@ export const buildRelatorioPdfBuffer = (relatorio) =>
       filtros.cidade ? `Cidade: ${filtros.cidade}` : null,
       filtros.nicho ? `Nicho: ${filtros.nicho}` : null,
       filtros.status ? `Status: ${filtros.status}` : null,
+      filtros.visualizacaoPerdas ? `Visualização: ${filtros.visualizacaoPerdas}` : null,
       relatorio.termometroMej ? 'Termômetro MEJ: Sim' : null,
     ].filter(Boolean)
 
@@ -216,57 +242,257 @@ export const buildRelatorioPdfBuffer = (relatorio) =>
     const negociosCriados = relatorio.negociosCriadas ?? relatorio.oportunidadesCriadas ?? 0
     const negociosAbertos = relatorio.negociosAbertas ?? relatorio.oportunidadesAbertas ?? 0
     const negociosFechados = relatorio.negociosFechadas ?? relatorio.oportunidadesFechadas ?? 0
+    const visualizacaoPerdas = relatorio.visualizacaoPerdas ?? 'tudo'
+    const mostrarEstatisticasPerdas = visualizacaoPerdas !== 'sem_perdas'
+    const mostrarEstatisticasComerciais = visualizacaoPerdas !== 'apenas_perdas'
 
     drawSummaryStrip(
       doc,
       [
-        { label: 'Leads no período', value: relatorio.leadsNoPeriodo ?? 0, caption: 'cadastrados' },
-        { label: 'Negócios criados', value: negociosCriados, caption: 'no período' },
-        { label: 'Negócios abertos', value: negociosAbertos, caption: 'em andamento' },
-        { label: 'Negócios fechados', value: negociosFechados, caption: 'concluídos' },
-        { label: 'Taxa de conversão', value: `${relatorio.taxaConversao ?? 0}%`, caption: 'fechados / criados' },
+        ...(mostrarEstatisticasComerciais ? [
+          { label: 'Leads no período', value: relatorio.leadsNoPeriodo ?? 0, caption: 'cadastrados' },
+          { label: 'Negócios criados', value: negociosCriados, caption: 'no período' },
+          { label: 'Negócios abertos', value: negociosAbertos, caption: 'em andamento' },
+          { label: 'Negócios fechados', value: negociosFechados, caption: 'concluídos' },
+          { label: 'Taxa de conversão', value: `${relatorio.taxaConversao ?? 0}%`, caption: 'fechados / criados' },
+        ] : []),
+        ...(mostrarEstatisticasPerdas ? [
+          { label: 'Negócios perdidos', value: relatorio.perdasNoPeriodo ?? 0, caption: 'no período' },
+        ] : []),
       ],
       pageWidth
     )
 
-    // Tempo médio por etapa
-    drawSectionTitle(doc, 'Tempo médio por etapa', pageWidth)
-    const stageCols = [
-      { label: 'Etapa', x: MARGIN, width: pageWidth * 0.72, align: 'left' },
-      { label: 'Tempo médio', x: MARGIN + pageWidth * 0.72, width: pageWidth * 0.28, align: 'right' },
-    ]
-    const stages = relatorio.tempoMedioPorEtapa ?? []
+    if (mostrarEstatisticasPerdas) {
+      drawSectionTitle(doc, 'Perdas por período', pageWidth)
+      const perdasCols = [
+        { label: 'Período', x: MARGIN, width: pageWidth * 0.72, align: 'left' },
+        { label: 'Quantidade', x: MARGIN + pageWidth * 0.72, width: pageWidth * 0.28, align: 'right' },
+      ]
+      const perdasPorPeriodo = relatorio.perdasPorPeriodo ?? []
+      if (perdasPorPeriodo.length === 0) {
+        doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted)
+          .text('Nenhuma perda no período selecionado.', MARGIN, doc.y)
+        doc.y += 14
+      } else {
+        drawTableHeader(doc, perdasCols, pageWidth)
+        perdasPorPeriodo.forEach((item) => {
+          if (ensureSpace(doc, 24)) drawTableHeader(doc, perdasCols, pageWidth)
+          const y = doc.y
+          doc.font('Helvetica').fontSize(8.5).fillColor(colors.text)
+            .text(item.periodo, perdasCols[0].x, y, { width: perdasCols[0].width })
+          doc.font('Helvetica-Bold').fontSize(8.5).fillColor(colors.red)
+            .text(String(item.quantidade), perdasCols[1].x, y, { width: perdasCols[1].width, align: 'right' })
+          drawRule(doc, y + 16, pageWidth, colors.hairline, 0.4)
+          doc.y = y + 20
+        })
+      }
 
-    if (stages.length === 0) {
-      doc
-        .font('Helvetica')
-        .fontSize(8.5)
-        .fillColor(colors.muted)
-        .text('Não há etapas para exibir neste relatório.', MARGIN, doc.y)
-      doc.y += 14
-    } else {
-      drawTableHeader(doc, stageCols, pageWidth)
-      const rowHeight = 20
-      stages.forEach((item) => {
-        if (ensureSpace(doc, rowHeight + 4)) {
-          drawTableHeader(doc, stageCols, pageWidth)
-        }
-        const y = doc.y
-        doc
-          .font('Helvetica')
-          .fontSize(8.5)
-          .fillColor(colors.text)
-          .text(item.etapa, stageCols[0].x, y + 2, { width: stageCols[0].width - 8, lineBreak: false, ellipsis: true })
-        doc
-          .font('Helvetica-Bold')
-          .fontSize(8.5)
-          .fillColor(colors.secondary)
-          .text(`${item.diasMedio} dias`, stageCols[1].x, y + 2, { width: stageCols[1].width, align: 'right', lineBreak: false })
-
-        drawRule(doc, y + rowHeight - 2, pageWidth, colors.hairline, 0.4)
-        doc.y = y + rowHeight
-      })
+      drawSectionTitle(doc, 'Perdas por motivo', pageWidth)
+      const motivos = relatorio.perdasPorMotivo ?? []
+      const motivoCols = [
+        { label: 'Motivo', x: MARGIN, width: pageWidth * 0.58, align: 'left' },
+        { label: 'Quantidade', x: MARGIN + pageWidth * 0.58, width: pageWidth * 0.22, align: 'right' },
+        { label: 'Percentual', x: MARGIN + pageWidth * 0.80, width: pageWidth * 0.20, align: 'right' },
+      ]
+      if (motivos.length === 0) {
+        doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted)
+          .text('Nenhum motivo de perda informado no período.', MARGIN, doc.y)
+        doc.y += 14
+      } else {
+        drawTableHeader(doc, motivoCols, pageWidth)
+        motivos.forEach((item) => {
+          if (ensureSpace(doc, 24)) drawTableHeader(doc, motivoCols, pageWidth)
+          const y = doc.y
+          doc.font('Helvetica').fontSize(8.5).fillColor(colors.text)
+            .text(item.motivo, motivoCols[0].x, y, { width: motivoCols[0].width - 6 })
+          doc.text(String(item.quantidade), motivoCols[1].x, y, { width: motivoCols[1].width, align: 'right' })
+          doc.text(`${item.percentual}%`, motivoCols[2].x, y, { width: motivoCols[2].width, align: 'right' })
+          drawRule(doc, y + 16, pageWidth, colors.hairline, 0.4)
+          doc.y = y + 20
+        })
+      }
     }
+
+    if (mostrarEstatisticasComerciais) {
+      // As grades de etapas e itens precisam de mais largura para preservar os cabeçalhos.
+      doc.addPage({ size: 'A4', layout: 'landscape', margin: MARGIN })
+      const analysisPageWidth = doc.page.width - MARGIN * 2
+      const ensureLandscapeSpace = (neededHeight) => {
+        const bottomLimit = doc.page.height - MARGIN - 24
+        if (doc.y + neededHeight <= bottomLimit) return false
+        doc.addPage({ size: 'A4', layout: 'landscape', margin: MARGIN })
+        doc.y = MARGIN
+        return true
+      }
+      const stages = relatorio.tempoMedioPorEtapa ?? []
+      const drawStageHeader = (columns) => drawTableHeader(doc, columns, analysisPageWidth, {
+        fillColor: colors.tableHeader,
+        fontSize: 7,
+      })
+
+      drawSectionTitle(doc, 'Análise de gargalos por etapa', analysisPageWidth)
+      if (stages.length === 0) {
+        doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted)
+          .text('Não há etapas para exibir neste relatório.', MARGIN, doc.y)
+        doc.y += 14
+      } else {
+        doc.font('Helvetica').fontSize(8).fillColor(colors.secondary)
+          .text(`Gargalo: ${relatorio.etapaGargalo ?? '—'} · Volume = concluídos no período + itens no funil hoje. Tempos concluídos, avanço e perda consideram movimentações do período. Estagnação a partir de ${relatorio.limiteAlertaDias ?? 7} dias.`, MARGIN, doc.y, { width: analysisPageWidth })
+        doc.y += 6
+        const stageColumnSpecs = [
+          ['Etapa', 0.13, 'left'],
+          ['Volume', 0.055, 'right'],
+          ['Concl.', 0.07, 'right'],
+          ['Funil', 0.06, 'right'],
+          ['Média', 0.065, 'right'],
+          ['Mediana', 0.07, 'right'],
+          ['Máximo', 0.065, 'right'],
+          ['Média parada', 0.085, 'right'],
+          ['Mediana parada', 0.085, 'right'],
+          ['Máx. parada', 0.075, 'right'],
+          [`≥ ${relatorio.limiteAlertaDias ?? 7}d`, 0.06, 'right'],
+          ['Avanço n/%', 0.09, 'right'],
+          ['Perda n/%', 0.09, 'right'],
+        ]
+        const stageCols = []
+        let stageOffset = 0
+        for (const [label, ratio, align] of stageColumnSpecs) {
+          const width = analysisPageWidth * ratio
+          stageCols.push({ label, x: MARGIN + stageOffset, width, align })
+          stageOffset += width
+        }
+        const drawStageTableHeader = () => drawStageHeader(stageCols)
+        drawStageTableHeader()
+        const rowHeight = 24
+        stages.forEach((item) => {
+          if (ensureLandscapeSpace(rowHeight + 4)) drawStageTableHeader()
+          const y = doc.y
+          if (item.gargalo) {
+            doc.save().fillColor(colors.bottleneckFill)
+              .rect(MARGIN, y - 2, analysisPageWidth, rowHeight).fill().restore()
+          }
+          const values = [
+            item.gargalo ? `${item.etapa} · GARGALO` : item.etapa,
+            String(item.volume),
+            String(item.concluidas),
+            String(item.permanecemNelaHoje),
+            item.tempoMedioFormatado,
+            item.tempoMedianoFormatado,
+            item.tempoMaximoFormatado,
+            item.tempoMedioParadoFormatado,
+            item.tempoMedianoParadoFormatado,
+            item.tempoMaximoParadoFormatado,
+            String(item.estagnados),
+            `${item.avancaram} / ${item.taxaAvanco === null ? '—' : `${item.taxaAvanco}%`}`,
+            `${item.perdidos} / ${item.taxaPerda === null ? '—' : `${item.taxaPerda}%`}`,
+          ]
+          values.forEach((value, index) => {
+            const column = stageCols[index]
+            doc.font(item.gargalo && index === 0 ? 'Helvetica-Bold' : 'Helvetica')
+              .fontSize(7)
+              .fillColor(item.gargalo ? colors.bottleneckText : colors.text)
+              .text(value ?? '—', column.x, y + 4, {
+                width: column.width - 5,
+                align: column.align,
+                lineBreak: false,
+                ellipsis: true,
+              })
+          })
+          if (!item.gargalo) drawRule(doc, y + rowHeight - 2, analysisPageWidth, colors.hairline, 0.4)
+          doc.y = y + rowHeight
+        })
+      }
+
+      const details = relatorio.detalhesPorItem ?? []
+      ensureLandscapeSpace(72)
+      drawSectionTitle(doc, 'Detalhamento por lead e negócio', analysisPageWidth)
+      if (details.length === 0) {
+        doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted)
+          .text('Nenhum lead ou negócio encontrado no período selecionado.', MARGIN, doc.y)
+        doc.y += 14
+      } else {
+        const fixedColumns = [
+          ['Tipo / item', 0.24, 'left'],
+          ['Etapa atual', 0.14, 'left'],
+          ['Tempo total', 0.08, 'right'],
+          ['Tempo parado', 0.08, 'right'],
+        ]
+        const stageWidth = stages.length ? 0.46 / stages.length : 0
+        const detailColumnSpecs = [
+          ...fixedColumns,
+          ...stages.map((stage) => [
+            stage.etapa.replace(/ de /i, ' '),
+            stageWidth,
+            'right',
+          ]),
+        ]
+        const detailCols = []
+        let detailOffset = 0
+        for (const [label, ratio, align] of detailColumnSpecs) {
+          const width = analysisPageWidth * ratio
+          detailCols.push({ label, x: MARGIN + detailOffset, width, align })
+          detailOffset += width
+        }
+        const drawDetailTableHeader = () => drawTableHeader(doc, detailCols, analysisPageWidth, {
+          fillColor: colors.tableHeader,
+          fontSize: 7,
+        })
+        drawDetailTableHeader()
+        const detailRowHeight = 24
+        details.forEach((item, index) => {
+          if (ensureLandscapeSpace(detailRowHeight + 4)) drawDetailTableHeader()
+          const y = doc.y
+          if (index % 2 === 1) {
+            doc.save().fillColor('#f8fafc')
+              .rect(MARGIN, y - 2, analysisPageWidth, detailRowHeight).fill().restore()
+          }
+          const leadFrioEmMapeamento = isLeadColdAtMapping(item, relatorio.limiteAlertaDias ?? 7)
+          const values = [
+            item.etapaAtual,
+            item.totalFormatado,
+            item.paradoFormatado,
+            ...stages.map((stage) => item.porEtapa?.[stage.etapa]?.formatado ?? '—'),
+          ]
+          const itemColumn = detailCols[0]
+          doc.font('Helvetica').fontSize(6.2).fillColor(colors.muted)
+            .text(item.tipo.toUpperCase(), itemColumn.x, y + 1, {
+              width: itemColumn.width - 5,
+              lineBreak: false,
+              ellipsis: true,
+            })
+          if (leadFrioEmMapeamento) {
+            const typeWidth = doc.widthOfString(item.tipo.toUpperCase())
+            drawColdBadge(doc, itemColumn.x + typeWidth + 5, y)
+          }
+          doc.font('Helvetica-Bold').fontSize(7.2).fillColor(colors.text)
+            .text(item.nome, itemColumn.x, y + 11, {
+              width: itemColumn.width - 5,
+              lineBreak: false,
+              ellipsis: true,
+            })
+          values.forEach((value, valueIndex) => {
+            const columnIndex = valueIndex + 1
+            const column = detailCols[columnIndex]
+            doc.font('Helvetica')
+              .fontSize(7.2)
+              .fillColor(colors.text)
+              .text(value ?? '—', column.x, y + 7, {
+                width: column.width - 5,
+                align: column.align,
+                lineBreak: false,
+                ellipsis: true,
+              })
+          })
+          drawRule(doc, y + detailRowHeight - 2, analysisPageWidth, colors.hairline, 0.4)
+          doc.y = y + detailRowHeight
+        })
+      }
+
+      if (relatorio.metas?.metas?.length || relatorio.termometroMej) {
+        doc.addPage({ size: 'A4', layout: 'portrait', margin: MARGIN })
+        doc.y = MARGIN
+      }
 
     // Metas comerciais
     if (relatorio.metas?.metas?.length) {
@@ -365,6 +591,7 @@ export const buildRelatorioPdfBuffer = (relatorio) =>
         doc.y += 10
       }
     }
+    }
 
     // Rodapé em todas as páginas
     const range = doc.bufferedPageRange()
@@ -372,18 +599,19 @@ export const buildRelatorioPdfBuffer = (relatorio) =>
       doc.switchToPage(index)
       const prevBottom = doc.page.margins.bottom
       doc.page.margins.bottom = 0
+      const footerPageWidth = doc.page.width - MARGIN * 2
       const footerY = doc.page.height - 28
-      drawRule(doc, footerY - 8, pageWidth, colors.hairline, 0.5)
+      drawRule(doc, footerY - 8, footerPageWidth, colors.hairline, 0.5)
       doc
         .font('Helvetica')
         .fontSize(7.5)
         .fillColor(colors.muted)
         .text('CRM CompAct.Jr · Relatório Comercial', MARGIN, footerY, {
-          width: pageWidth / 2,
+          width: footerPageWidth / 2,
           lineBreak: false,
         })
-        .text(`Página ${index + 1} de ${range.count}`, MARGIN + pageWidth / 2, footerY, {
-          width: pageWidth / 2,
+        .text(`Página ${index + 1} de ${range.count}`, MARGIN + footerPageWidth / 2, footerY, {
+          width: footerPageWidth / 2,
           align: 'right',
           lineBreak: false,
         })
