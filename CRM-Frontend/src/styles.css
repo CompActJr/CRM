@@ -1475,6 +1475,10 @@ th {
   line-height: 1.4;
 }
 
+.fullLine {
+  grid-column: 1 / -1;
+}
+
 .formGrid .fullLine {
   grid-column: 1 / -1;
 }
@@ -2626,25 +2630,84 @@ th {
   margin-top: 14px;
 }
 
-.propostaForm {
-  background: var(--color-surface-alt);
+.propostaList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.propostaCard {
+  background: var(--color-surface);
   border: 1px solid var(--color-border-subtle);
   border-radius: 4px;
   padding: 16px;
-  margin-bottom: 16px;
 }
 
-.propostaFormTabs {
-  margin-bottom: 16px;
-}
-
-.propostaFormActions {
+.propostaCardMeta {
   display: flex;
-  justify-content: flex-end;
-  gap: 10px;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.propostaCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.propostaCardTitle {
+  font-size: 15px;
+}
+
+.propostaValor {
+  white-space: nowrap;
+}
+
+.propostaCardDescription {
+  margin: 12px 0;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+}
+
+.propostaCardFooter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
   margin-top: 16px;
-  padding-top: 16px;
+  padding-top: 12px;
   border-top: 1px solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.propostaCardActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.propostaCardAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.propostaCardAction:disabled {
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
 }
 
 .leadActionBar {
