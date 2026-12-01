@@ -70,6 +70,11 @@ export const Config = {
       return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || ''
     },
   },
+  resumoDiario: {
+    get cron() {
+      return process.env.RESUMO_DIARIO_CRON || '0 8 * * *'
+    },
+  },
 }
 
 export const NEGOCIO_PERDIDO_INTERACAO_PREFIX = 'Negocio marcada como perdida. Motivo: '

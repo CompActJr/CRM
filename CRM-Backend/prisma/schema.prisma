@@ -314,6 +314,7 @@ model NegocioResponsavelHistorico {
   @@index([entradaEm])
   @@map("negocio_responsavel_historico")
 }
+
 model TermometroMej {
   id                            Int       @id @default(autoincrement())
   ano                           Int       @unique
@@ -360,4 +361,43 @@ model Arquivo {
   @@index([interacaoId])
   @@index([usuarioId])
   @@map("arquivo")
+}
+
+model CanalNotificacao {
+  id                    Int                    @id @default(autoincrement())
+  nome                  String                 @map("nome") @db.VarChar(80)
+  provider              String                 @map("provider") @db.VarChar(20)
+  config                Json                   @map("config")
+  ativo                 Boolean                @default(true) @map("ativo")
+  inscricaoNotificacaos InscricaoNotificacao[]
+  logNotificacaos       LogNotificacao[]
+
+  @@map("canal_notificacao")
+}
+
+model InscricaoNotificacao {
+  id      Int              @id @default(autoincrement())
+  evento  String           @map("evento") @db.VarChar(40)
+  canalId Int              @map("canal_id")
+  canal   CanalNotificacao @relation(fields: [canalId], references: [id], onDelete: Cascade)
+
+  @@unique([evento, canalId])
+  @@map("inscricao_notificacao")
+}
+
+model LogNotificacao {
+  id             Int              @id @default(autoincrement())
+  evento         String           @map("evento") @db.VarChar(40)
+  canalId        Int              @map("canal_id")
+  canal          CanalNotificacao @relation(fields: [canalId], references: [id], onDelete: Restrict)
+  dataReferencia DateTime         @map("data_referencia") @db.Date
+  status         String           @map("status") @db.VarChar(15)
+  tentativas     Int              @default(0) @map("tentativas")
+  erro           String?          @map("erro")
+  enviadoEm      DateTime?        @map("enviado_em")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([evento, canalId, dataReferencia])
+  @@map("log_notificacao")
 }

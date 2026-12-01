@@ -26,9 +26,12 @@ import motivosPerdaRoutes from './routes/motivosPerda.routes.js'
 import negociosRoutes from './routes/negocios.routes.js'
 import propostasRoutes from './routes/propostas.routes.js'
 import relatoriosRoutes from './routes/relatorios.routes.js'
+import resumoDiarioRoutes from './routes/resumoDiario.routes.js'
 import tarefasRoutes from './routes/tarefas.routes.js'
 import usuariosRoutes from './routes/usuarios.routes.js'
 import { startTermometroScheduler } from './jobs/termometroScheduler.js'
+import { startResumoDiarioScheduler } from './jobs/resumoDiarioScheduler.js'
+
 
 assertAuthConfig()
 await ensureStorageDirs()
@@ -82,6 +85,7 @@ app.use('/cargos', requireAuth, cargosRoutes)
 app.use('/tarefas', requireAuth, tarefasRoutes)
 app.use('/propostas', requireAuth, propostasRoutes)
 app.use('/relatorios', requireAuth, relatoriosRoutes)
+app.use('/resumo-diario', requireAuth, resumoDiarioRoutes)
 app.use('/interacoes', requireAuth, interacoesRoutes)
 app.use('/usuarios', requireAuth, usuariosRoutes)
 app.use('/metas', requireAuth, metasRoutes)
@@ -92,4 +96,5 @@ app.use(errorHandler)
 app.listen(Config.port, () => {
   console.log(`API rodando em http://localhost:${Config.port}`)
   startTermometroScheduler()
+  startResumoDiarioScheduler()
 })

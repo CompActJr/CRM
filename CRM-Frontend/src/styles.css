@@ -1315,18 +1315,6 @@ td {
   border-bottom: 1px solid var(--color-border-subtle);
 }
 
-.attachmentAvailable {
-  text-align: center;
-  color: var(--color-primary);
-  cursor: pointer;
-}
-
-.attachmentUnavailable {
-  text-align: center;
-  color: var(--color-text-muted);
-  cursor: not-allowed;
-}
-
 th {
   background: var(--color-surface-alt);
   color: var(--color-text-secondary);

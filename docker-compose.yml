@@ -48,6 +48,8 @@ services:
       PORTAL_BJ_URL: ${PORTAL_BJ_URL:-https://portal.brasiljunior.org.br/ejs/compact-jr-2025/perfil?ejId=compact-jr-2025&year=2026}
       PORTAL_BJ_ANO: ${PORTAL_BJ_ANO:-2026}
       PORTAL_BJ_CRON: ${PORTAL_BJ_CRON:-0 7,19 * * *}
+      TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
+      RESUMO_DIARIO_CRON: ${RESUMO_DIARIO_CRON:-0 8 * * *}
     volumes:
       - uploads_data:/app/uploads
     expose:
