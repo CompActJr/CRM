@@ -6,9 +6,10 @@ CRM acadêmico desenvolvido no Projeto Integrador — gestão de leads, negócio
 
 ## Stack
 
-- **Frontend:** React, Vite
+- **Frontend:** React, Vite, Nginx
 - **Backend:** Node.js, Express, Prisma
-- **Banco:** MySQL 8
+- **Banco:** PostgreSQL 17
+- **Armazenamento:** Volume Docker local (`uploads_data`)
 
 ## Início rápido (Docker)
 

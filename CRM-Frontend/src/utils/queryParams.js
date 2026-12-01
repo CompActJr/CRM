@@ -27,6 +27,7 @@ export const buildFunilFilterQuery = (params = {}) => {
   if (params.cnpj) query.set('cnpj', params.cnpj)
   if (params.empresa) query.set('empresa', params.empresa)
   if (params.temperatura) query.set('temperatura', params.temperatura)
+  if (params.usuarioId) query.set('usuarioId', params.usuarioId)
 
   const queryString = query.toString()
 

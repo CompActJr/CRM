@@ -9,12 +9,16 @@ const colors = {
   rule: '#cbd5e1',
   hairline: '#e2e8f0',
   red: '#dc2626',
+  redSoft: '#fee2e2',
   amber: '#c2410c',
   tableHeader: '#eff6ff',
-  bottleneckFill: '#2563eb',
-  bottleneckText: '#ffffff',
+  bottleneckBg: '#eff6ff',
+  bottleneckBorder: '#bfdbfe',
+  bottleneckAccent: '#2563eb',
+  bottleneckText: '#1d4ed8',
   coldBadgeFill: '#fff7ed',
   coldBadgeText: '#c2410c',
+  legendBg: '#f8fafc',
 }
 
 const isLeadColdAtMapping = (item, alertDays) => (
@@ -23,14 +27,21 @@ const isLeadColdAtMapping = (item, alertDays) => (
   && (item.porEtapa?.Mapeamento?.dias ?? 0) >= alertDays
 )
 
-const drawColdBadge = (doc, x, y) => {
+const drawBadge = (doc, label, x, y, { fill, textColor, width = 34, fontSize = 5.5, height = 10 } = {}) => {
   doc.save()
-    .roundedRect(x, y, 24, 10, 4)
-    .fill(colors.coldBadgeFill)
-  doc.font('Helvetica-Bold').fontSize(5.5).fillColor(colors.coldBadgeText)
-    .text('FRIO', x, y + 2.2, { width: 24, align: 'center', lineBreak: false })
+    .roundedRect(x, y, width, height, 3.5)
+    .fill(fill)
+  doc.font('Helvetica-Bold').fontSize(fontSize).fillColor(textColor)
+    .text(label, x, y + (height - fontSize) / 2 - 0.5, { width, align: 'center', lineBreak: false })
   doc.restore()
 }
+
+const drawColdBadge = (doc, x, y) =>
+  drawBadge(doc, 'FRIO', x, y, {
+    fill: colors.coldBadgeFill,
+    textColor: colors.coldBadgeText,
+    width: 24,
+  })
 
 const formatDateBr = (isoDate) => {
   if (!isoDate || !isoDate.includes('-')) return isoDate || '-'
@@ -130,25 +141,308 @@ const drawSummaryStrip = (doc, items, pageWidth) => {
   doc.y = startY + stripHeight + 6
 }
 
-const drawTableHeader = (doc, columns, pageWidth, { fillColor = null, fontSize = 7.5 } = {}) => {
+const buildColumns = (specs, totalWidth) => {
+  let offset = 0
+  return specs.map(([label, ratio, align = 'left']) => {
+    const width = totalWidth * ratio
+    const column = { label, x: MARGIN + offset, width, align }
+    offset += width
+    return column
+  })
+}
+
+const drawTableHeader = (
+  doc,
+  columns,
+  pageWidth,
+  { fillColor = null, fontSize = 7.5, allowWrap = false } = {}
+) => {
   const headerY = doc.y
+  doc.font('Helvetica-Bold').fontSize(fontSize)
+  const textHeight = allowWrap
+    ? Math.max(
+        11,
+        ...columns.map((col) =>
+          doc.heightOfString(col.label.toUpperCase(), { width: Math.max(12, col.width - 5) })
+        )
+      )
+    : 11
+  const boxHeight = textHeight + 7
+
   if (fillColor) {
-    doc.save().fillColor(fillColor).rect(MARGIN, headerY - 3, pageWidth, 18).fill().restore()
+    doc.save().fillColor(fillColor).rect(MARGIN, headerY - 3, pageWidth, boxHeight).fill().restore()
   }
+
   columns.forEach((col) => {
+    const padLeft = col.padLeft ?? 0
     doc
       .font('Helvetica-Bold')
       .fontSize(fontSize)
       .fillColor(colors.muted)
-      .text(col.label.toUpperCase(), col.x, headerY, {
-        width: col.width,
+      .text(col.label.toUpperCase(), col.x + padLeft, headerY, {
+        width: Math.max(12, col.width - 7 - padLeft),
         align: col.align || 'left',
-        lineBreak: false,
+        lineBreak: allowWrap,
       })
   })
-  const ruleY = headerY + 14
+
+  const ruleY = headerY + textHeight + 4
   drawRule(doc, ruleY, pageWidth, colors.rule, 0.75)
   doc.y = ruleY + 6
+}
+
+const drawPerdasSection = (doc, relatorio, pageWidth) => {
+  const perdasComValor = (relatorio.perdasPorPeriodo ?? []).filter((item) => item.quantidade > 0)
+  const motivos = relatorio.perdasPorMotivo ?? []
+
+  if (perdasComValor.length === 0 && motivos.length === 0) {
+    drawSectionTitle(doc, 'Perdas no período', pageWidth)
+    doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted)
+      .text('Nenhuma perda registrada no período selecionado.', MARGIN, doc.y)
+    doc.y += 14
+    return
+  }
+
+  drawSectionTitle(doc, 'Perdas por período', pageWidth)
+  if (perdasComValor.length === 0) {
+    doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted)
+      .text('Nenhuma perda registrada nos intervalos do período.', MARGIN, doc.y)
+    doc.y += 14
+  } else {
+    const totalPerdas = perdasComValor.reduce((sum, item) => sum + item.quantidade, 0)
+    const maxPerda = Math.max(1, ...perdasComValor.map((item) => item.quantidade))
+    const perdasCols = buildColumns(
+      [
+        ['Período', 0.42, 'left'],
+        ['Quantidade', 0.16, 'right'],
+        ['% do total', 0.14, 'right'],
+        ['Proporção', 0.28, 'left'],
+      ],
+      pageWidth
+    )
+    perdasCols[3].padLeft = 10
+    drawTableHeader(doc, perdasCols, pageWidth)
+    perdasComValor.forEach((item) => {
+      if (ensureSpace(doc, 24)) drawTableHeader(doc, perdasCols, pageWidth)
+      const y = doc.y
+      const percentual = totalPerdas > 0 ? ((item.quantidade / totalPerdas) * 100).toFixed(1).replace('.', ',') : '0,0'
+      doc.font('Helvetica').fontSize(8.5).fillColor(colors.text)
+        .text(item.periodo, perdasCols[0].x, y, { width: perdasCols[0].width - 6 })
+      doc.font('Helvetica-Bold').fontSize(8.5).fillColor(colors.red)
+        .text(String(item.quantidade), perdasCols[1].x, y, { width: perdasCols[1].width - 7, align: 'right' })
+      doc.font('Helvetica').fontSize(8.5).fillColor(colors.secondary)
+        .text(`${percentual}%`, perdasCols[2].x, y, { width: perdasCols[2].width - 7, align: 'right' })
+
+      const barX = perdasCols[3].x + 10
+      const barWidth = Math.max(24, perdasCols[3].width - 14)
+      const barY = y + 3
+      doc.save().roundedRect(barX, barY, barWidth, 5, 2.5).fill(colors.redSoft)
+      doc.roundedRect(barX, barY, Math.max(4, barWidth * (item.quantidade / maxPerda)), 5, 2.5).fill(colors.red)
+      doc.restore()
+
+      drawRule(doc, y + 16, pageWidth, colors.hairline, 0.4)
+      doc.y = y + 20
+    })
+  }
+
+  drawSectionTitle(doc, 'Perdas por motivo', pageWidth)
+  if (motivos.length === 0) {
+    doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted)
+      .text('Nenhum motivo de perda informado no período.', MARGIN, doc.y)
+    doc.y += 14
+    return
+  }
+
+  const motivoCols = buildColumns(
+    [
+      ['Motivo', 0.58, 'left'],
+      ['Quantidade', 0.22, 'right'],
+      ['Percentual', 0.20, 'right'],
+    ],
+    pageWidth
+  )
+  drawTableHeader(doc, motivoCols, pageWidth)
+  motivos.forEach((item) => {
+    if (ensureSpace(doc, 24)) drawTableHeader(doc, motivoCols, pageWidth)
+    const y = doc.y
+    doc.font('Helvetica').fontSize(8.5).fillColor(colors.text)
+      .text(item.motivo, motivoCols[0].x, y, { width: motivoCols[0].width - 6 })
+    doc.text(String(item.quantidade), motivoCols[1].x, y, { width: motivoCols[1].width - 5, align: 'right' })
+    doc.text(`${item.percentual}%`, motivoCols[2].x, y, { width: motivoCols[2].width - 5, align: 'right' })
+    drawRule(doc, y + 16, pageWidth, colors.hairline, 0.4)
+    doc.y = y + 20
+  })
+}
+
+const drawBottleneckCallout = (doc, gargaloStage, alertDays, pageWidth) => {
+  if (!gargaloStage) return
+  const boxHeight = 32
+  const y = doc.y
+  doc.save()
+    .roundedRect(MARGIN, y, pageWidth, boxHeight, 4)
+    .fillAndStroke(colors.bottleneckBg, colors.bottleneckBorder)
+  doc.rect(MARGIN, y, 3, boxHeight).fill(colors.bottleneckAccent)
+  doc.restore()
+
+  doc.font('Helvetica-Bold').fontSize(8.2).fillColor(colors.bottleneckText)
+    .text(`ETAPA GARGALO IDENTIFICADA: ${gargaloStage.etapa}`, MARGIN + 12, y + 5, {
+      width: pageWidth - 20,
+      lineBreak: false,
+      ellipsis: true,
+    })
+
+  const taxaPerda = gargaloStage.taxaPerda === null ? '—' : `${gargaloStage.taxaPerda}%`
+  const summaryLine = [
+    `No funil hoje: ${gargaloStage.permanecemNelaHoje}`,
+    `Estagnados (>= ${alertDays}d): ${gargaloStage.estagnados}`,
+    `Média parada: ${gargaloStage.tempoMedioParadoFormatado}`,
+    `Média concluída: ${gargaloStage.tempoMedioFormatado}`,
+    `Taxa de perda: ${taxaPerda}`,
+  ].join('  ·  ')
+
+  doc.font('Helvetica').fontSize(7.6).fillColor(colors.secondary)
+    .text(summaryLine, MARGIN + 12, y + 18, {
+      width: pageWidth - 20,
+      lineBreak: false,
+      ellipsis: true,
+    })
+
+  doc.y = y + boxHeight + 7
+}
+
+const drawStageSubtable = (
+  doc,
+  { title, subtitle, stages, columnSpecs, getValues, getCellStyle, pageWidth, ensurePageSpace }
+) => {
+  ensurePageSpace(72)
+  doc.font('Helvetica-Bold').fontSize(8.8).fillColor(colors.text)
+    .text(title, MARGIN, doc.y, { width: pageWidth })
+  if (subtitle) {
+    doc.font('Helvetica').fontSize(7.5).fillColor(colors.muted)
+      .text(subtitle, MARGIN, doc.y + 1, { width: pageWidth })
+  }
+  doc.y += 4
+
+  const cols = buildColumns(columnSpecs, pageWidth)
+  const drawHeader = () => drawTableHeader(doc, cols, pageWidth, {
+    fillColor: colors.tableHeader,
+    fontSize: 7.2,
+    allowWrap: true,
+  })
+  drawHeader()
+
+  const rowHeight = 19
+  stages.forEach((item) => {
+    if (ensurePageSpace(rowHeight + 3)) drawHeader()
+    const y = doc.y
+    if (item.gargalo) {
+      doc.save()
+        .fillColor(colors.bottleneckBg)
+        .rect(MARGIN, y - 2, pageWidth, rowHeight)
+        .fill()
+        .fillColor(colors.bottleneckAccent)
+        .rect(MARGIN, y - 2, 2.5, rowHeight)
+        .fill()
+        .restore()
+    }
+
+    const values = getValues(item)
+    values.forEach((value, index) => {
+      const column = cols[index]
+      const style = getCellStyle?.(item, index) ?? {}
+      const font = style.font ?? (index === 0 || item.gargalo ? 'Helvetica-Bold' : 'Helvetica')
+      const color = style.color ?? (item.gargalo && index === 0 ? colors.bottleneckText : colors.text)
+
+      if (index === 0 && item.gargalo) {
+        const badgeWidth = 36
+        const maxNameWidth = Math.max(24, column.width - badgeWidth - 10)
+        doc.font(font).fontSize(7.8).fillColor(color)
+        const textWidth = Math.min(doc.widthOfString(String(value ?? '—')), maxNameWidth)
+        doc.text(value ?? '—', column.x + 5, y + 3, {
+          width: maxNameWidth,
+          align: 'left',
+          lineBreak: false,
+          ellipsis: true,
+        })
+        drawBadge(doc, 'GARGALO', column.x + 5 + textWidth + 5, y + 2.5, {
+          fill: colors.bottleneckAccent,
+          textColor: '#ffffff',
+          width: badgeWidth,
+          height: 10,
+        })
+        return
+      }
+
+      doc.font(font).fontSize(7.8).fillColor(color)
+        .text(value ?? '—', column.x + (index === 0 ? 5 : 0), y + 3, {
+          width: column.width - 7,
+          align: column.align,
+          lineBreak: false,
+          ellipsis: true,
+        })
+    })
+
+    drawRule(doc, y + rowHeight - 2, pageWidth, item.gargalo ? colors.bottleneckBorder : colors.hairline, 0.4)
+    doc.y = y + rowHeight
+  })
+
+  doc.y += 4
+}
+
+const drawBottleneckLegend = (doc, alertDays, pageWidth, ensurePageSpace) => {
+  const leftItems = [
+    ['Volume', 'itens que concluíram a etapa no período + itens nela hoje.'],
+    ['Concluídos', 'passagens finalizadas pela etapa dentro do período.'],
+    ['Média / Mediana / Máximo', 'duração apenas das passagens concluídas no período.'],
+    ['Avanço (n / %)', 'itens do volume que avançaram à próxima etapa e percentual.'],
+    ['Perda (n / %)', 'itens do volume perdidos ou desqualificados nessa etapa.'],
+  ]
+  const rightItems = [
+    ['No funil hoje', 'leads e negócios ativos atualmente nesta etapa (visão de agora).'],
+    ['Média / Mediana / Máx. parado', 'tempo de espera dos itens ativos que ainda estão na etapa.'],
+    [`Estagnados (>= ${alertDays}d)`, `itens ativos hoje na etapa há ${alertDays} dias ou mais.`],
+    ['Gargalo', 'etapa não terminal com maior índice de tempo, acúmulo e perda.'],
+    ['— (traço)', 'indica ausência de movimentações ou histórico para o cálculo.'],
+  ]
+
+  const padding = 8
+  const colGap = 18
+  const colWidth = (pageWidth - padding * 2 - colGap) / 2
+  const measureColumnHeight = (entries) => {
+    doc.font('Helvetica-Bold').fontSize(7)
+    return entries.reduce((total, [term, desc]) => (
+      total + doc.heightOfString(`${term}: ${desc}`, { width: colWidth }) + 2
+    ), 0)
+  }
+
+  const contentHeight = Math.max(measureColumnHeight(leftItems), measureColumnHeight(rightItems))
+  const boxHeight = contentHeight + 21
+  ensurePageSpace(boxHeight + 4)
+
+  const boxY = doc.y
+  doc.save()
+    .roundedRect(MARGIN, boxY, pageWidth, boxHeight, 4)
+    .fillAndStroke(colors.legendBg, colors.hairline)
+    .restore()
+
+  doc.font('Helvetica-Bold').fontSize(7.5).fillColor(colors.text)
+    .text('LEGENDA DAS COLUNAS', MARGIN + padding, boxY + 6, { width: pageWidth - padding * 2 })
+
+  const drawColumn = (entries, x) => {
+    let cursorY = boxY + 17
+    entries.forEach(([term, desc]) => {
+      const lineText = `${term}: ${desc}`
+      doc.font('Helvetica-Bold').fontSize(7).fillColor(colors.text)
+        .text(`${term}:`, x, cursorY, { width: colWidth, continued: true })
+      doc.font('Helvetica').fontSize(7).fillColor(colors.secondary)
+        .text(` ${desc}`, { width: colWidth })
+      cursorY += doc.heightOfString(lineText, { width: colWidth }) + 2
+    })
+  }
+
+  drawColumn(leftItems, MARGIN + padding)
+  drawColumn(rightItems, MARGIN + padding + colWidth + colGap)
+  doc.y = boxY + boxHeight + 6
 }
 
 export const buildRelatorioPdfBuffer = (relatorio) =>
@@ -264,54 +558,7 @@ export const buildRelatorioPdfBuffer = (relatorio) =>
     )
 
     if (mostrarEstatisticasPerdas) {
-      drawSectionTitle(doc, 'Perdas por período', pageWidth)
-      const perdasCols = [
-        { label: 'Período', x: MARGIN, width: pageWidth * 0.72, align: 'left' },
-        { label: 'Quantidade', x: MARGIN + pageWidth * 0.72, width: pageWidth * 0.28, align: 'right' },
-      ]
-      const perdasPorPeriodo = relatorio.perdasPorPeriodo ?? []
-      if (perdasPorPeriodo.length === 0) {
-        doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted)
-          .text('Nenhuma perda no período selecionado.', MARGIN, doc.y)
-        doc.y += 14
-      } else {
-        drawTableHeader(doc, perdasCols, pageWidth)
-        perdasPorPeriodo.forEach((item) => {
-          if (ensureSpace(doc, 24)) drawTableHeader(doc, perdasCols, pageWidth)
-          const y = doc.y
-          doc.font('Helvetica').fontSize(8.5).fillColor(colors.text)
-            .text(item.periodo, perdasCols[0].x, y, { width: perdasCols[0].width })
-          doc.font('Helvetica-Bold').fontSize(8.5).fillColor(colors.red)
-            .text(String(item.quantidade), perdasCols[1].x, y, { width: perdasCols[1].width, align: 'right' })
-          drawRule(doc, y + 16, pageWidth, colors.hairline, 0.4)
-          doc.y = y + 20
-        })
-      }
-
-      drawSectionTitle(doc, 'Perdas por motivo', pageWidth)
-      const motivos = relatorio.perdasPorMotivo ?? []
-      const motivoCols = [
-        { label: 'Motivo', x: MARGIN, width: pageWidth * 0.58, align: 'left' },
-        { label: 'Quantidade', x: MARGIN + pageWidth * 0.58, width: pageWidth * 0.22, align: 'right' },
-        { label: 'Percentual', x: MARGIN + pageWidth * 0.80, width: pageWidth * 0.20, align: 'right' },
-      ]
-      if (motivos.length === 0) {
-        doc.font('Helvetica').fontSize(8.5).fillColor(colors.muted)
-          .text('Nenhum motivo de perda informado no período.', MARGIN, doc.y)
-        doc.y += 14
-      } else {
-        drawTableHeader(doc, motivoCols, pageWidth)
-        motivos.forEach((item) => {
-          if (ensureSpace(doc, 24)) drawTableHeader(doc, motivoCols, pageWidth)
-          const y = doc.y
-          doc.font('Helvetica').fontSize(8.5).fillColor(colors.text)
-            .text(item.motivo, motivoCols[0].x, y, { width: motivoCols[0].width - 6 })
-          doc.text(String(item.quantidade), motivoCols[1].x, y, { width: motivoCols[1].width, align: 'right' })
-          doc.text(`${item.percentual}%`, motivoCols[2].x, y, { width: motivoCols[2].width, align: 'right' })
-          drawRule(doc, y + 16, pageWidth, colors.hairline, 0.4)
-          doc.y = y + 20
-        })
-      }
+      drawPerdasSection(doc, relatorio, pageWidth)
     }
 
     if (mostrarEstatisticasComerciais) {
@@ -326,10 +573,7 @@ export const buildRelatorioPdfBuffer = (relatorio) =>
         return true
       }
       const stages = relatorio.tempoMedioPorEtapa ?? []
-      const drawStageHeader = (columns) => drawTableHeader(doc, columns, analysisPageWidth, {
-        fillColor: colors.tableHeader,
-        fontSize: 7,
-      })
+      const alertDays = relatorio.limiteAlertaDias ?? 7
 
       drawSectionTitle(doc, 'Análise de gargalos por etapa', analysisPageWidth)
       if (stages.length === 0) {
@@ -337,71 +581,67 @@ export const buildRelatorioPdfBuffer = (relatorio) =>
           .text('Não há etapas para exibir neste relatório.', MARGIN, doc.y)
         doc.y += 14
       } else {
-        doc.font('Helvetica').fontSize(8).fillColor(colors.secondary)
-          .text(`Gargalo: ${relatorio.etapaGargalo ?? '—'} · Volume = concluídos no período + itens no funil hoje. Tempos concluídos, avanço e perda consideram movimentações do período. Estagnação a partir de ${relatorio.limiteAlertaDias ?? 7} dias.`, MARGIN, doc.y, { width: analysisPageWidth })
-        doc.y += 6
-        const stageColumnSpecs = [
-          ['Etapa', 0.13, 'left'],
-          ['Volume', 0.055, 'right'],
-          ['Concl.', 0.07, 'right'],
-          ['Funil', 0.06, 'right'],
-          ['Média', 0.065, 'right'],
-          ['Mediana', 0.07, 'right'],
-          ['Máximo', 0.065, 'right'],
-          ['Média parada', 0.085, 'right'],
-          ['Mediana parada', 0.085, 'right'],
-          ['Máx. parada', 0.075, 'right'],
-          [`≥ ${relatorio.limiteAlertaDias ?? 7}d`, 0.06, 'right'],
-          ['Avanço n/%', 0.09, 'right'],
-          ['Perda n/%', 0.09, 'right'],
-        ]
-        const stageCols = []
-        let stageOffset = 0
-        for (const [label, ratio, align] of stageColumnSpecs) {
-          const width = analysisPageWidth * ratio
-          stageCols.push({ label, x: MARGIN + stageOffset, width, align })
-          stageOffset += width
-        }
-        const drawStageTableHeader = () => drawStageHeader(stageCols)
-        drawStageTableHeader()
-        const rowHeight = 24
-        stages.forEach((item) => {
-          if (ensureLandscapeSpace(rowHeight + 4)) drawStageTableHeader()
-          const y = doc.y
-          if (item.gargalo) {
-            doc.save().fillColor(colors.bottleneckFill)
-              .rect(MARGIN, y - 2, analysisPageWidth, rowHeight).fill().restore()
-          }
-          const values = [
-            item.gargalo ? `${item.etapa} · GARGALO` : item.etapa,
+        const gargaloStage = stages.find((stage) => stage.gargalo) ?? null
+        drawBottleneckCallout(doc, gargaloStage, alertDays, analysisPageWidth)
+
+        drawStageSubtable(doc, {
+          title: '1. Fluxo e conversão no período',
+          subtitle: 'Passagens concluídas, volume movimentado, avanço para a etapa seguinte e perdas registradas no período.',
+          stages,
+          pageWidth: analysisPageWidth,
+          ensurePageSpace: ensureLandscapeSpace,
+          columnSpecs: [
+            ['Etapa', 0.22, 'left'],
+            ['Volume', 0.09, 'right'],
+            ['Concluídos', 0.10, 'right'],
+            ['Média', 0.10, 'right'],
+            ['Mediana', 0.10, 'right'],
+            ['Máximo', 0.10, 'right'],
+            ['Avanço (n / %)', 0.145, 'right'],
+            ['Perda (n / %)', 0.145, 'right'],
+          ],
+          getValues: (item) => [
+            item.etapa,
             String(item.volume),
             String(item.concluidas),
-            String(item.permanecemNelaHoje),
             item.tempoMedioFormatado,
             item.tempoMedianoFormatado,
             item.tempoMaximoFormatado,
+            `${item.avancaram} / ${item.taxaAvanco === null ? '—' : `${item.taxaAvanco}%`}`,
+            `${item.perdidos} / ${item.taxaPerda === null ? '—' : `${item.taxaPerda}%`}`,
+          ],
+        })
+
+        drawStageSubtable(doc, {
+          title: '2. Permanência atual no funil (itens parados hoje)',
+          subtitle: `Retrato em tempo real dos itens que ainda estão em cada etapa hoje (alerta de estagnação a partir de ${alertDays} dias).`,
+          stages,
+          pageWidth: analysisPageWidth,
+          ensurePageSpace: ensureLandscapeSpace,
+          columnSpecs: [
+            ['Etapa', 0.30, 'left'],
+            ['No funil hoje', 0.14, 'right'],
+            ['Média parado', 0.14, 'right'],
+            ['Mediana parado', 0.14, 'right'],
+            ['Máx. parado', 0.14, 'right'],
+            [`Estagnados (>= ${alertDays}d)`, 0.14, 'right'],
+          ],
+          getValues: (item) => [
+            item.etapa,
+            String(item.permanecemNelaHoje),
             item.tempoMedioParadoFormatado,
             item.tempoMedianoParadoFormatado,
             item.tempoMaximoParadoFormatado,
             String(item.estagnados),
-            `${item.avancaram} / ${item.taxaAvanco === null ? '—' : `${item.taxaAvanco}%`}`,
-            `${item.perdidos} / ${item.taxaPerda === null ? '—' : `${item.taxaPerda}%`}`,
-          ]
-          values.forEach((value, index) => {
-            const column = stageCols[index]
-            doc.font(item.gargalo && index === 0 ? 'Helvetica-Bold' : 'Helvetica')
-              .fontSize(7)
-              .fillColor(item.gargalo ? colors.bottleneckText : colors.text)
-              .text(value ?? '—', column.x, y + 4, {
-                width: column.width - 5,
-                align: column.align,
-                lineBreak: false,
-                ellipsis: true,
-              })
-          })
-          if (!item.gargalo) drawRule(doc, y + rowHeight - 2, analysisPageWidth, colors.hairline, 0.4)
-          doc.y = y + rowHeight
+          ],
+          getCellStyle: (item, index) => (
+            index === 5 && item.estagnados > 0
+              ? { font: 'Helvetica-Bold', color: colors.amber }
+              : {}
+          ),
         })
+
+        drawBottleneckLegend(doc, alertDays, analysisPageWidth, ensureLandscapeSpace)
       }
 
       const details = relatorio.detalhesPorItem ?? []
@@ -419,24 +659,21 @@ export const buildRelatorioPdfBuffer = (relatorio) =>
           ['Tempo parado', 0.08, 'right'],
         ]
         const stageWidth = stages.length ? 0.46 / stages.length : 0
-        const detailColumnSpecs = [
-          ...fixedColumns,
-          ...stages.map((stage) => [
-            stage.etapa.replace(/ de /i, ' '),
-            stageWidth,
-            'right',
-          ]),
-        ]
-        const detailCols = []
-        let detailOffset = 0
-        for (const [label, ratio, align] of detailColumnSpecs) {
-          const width = analysisPageWidth * ratio
-          detailCols.push({ label, x: MARGIN + detailOffset, width, align })
-          detailOffset += width
-        }
+        const detailCols = buildColumns(
+          [
+            ...fixedColumns,
+            ...stages.map((stage) => [
+              stage.etapa.replace(/ de /i, ' '),
+              stageWidth,
+              'right',
+            ]),
+          ],
+          analysisPageWidth
+        )
         const drawDetailTableHeader = () => drawTableHeader(doc, detailCols, analysisPageWidth, {
           fillColor: colors.tableHeader,
-          fontSize: 7,
+          fontSize: 6.8,
+          allowWrap: true,
         })
         drawDetailTableHeader()
         const detailRowHeight = 24

@@ -5,10 +5,11 @@ const getRuntimeDatabaseUrl = () => {
 
   try {
     const databaseUrl = new URL(process.env.DATABASE_URL)
-    const connectionLimit = Number(databaseUrl.searchParams.get('connection_limit'))
+    const desiredLimit = Number(process.env.PRISMA_CONNECTION_LIMIT || 10)
+    const currentLimit = Number(databaseUrl.searchParams.get('connection_limit'))
 
-    if (!Number.isInteger(connectionLimit) || connectionLimit > 5) {
-      databaseUrl.searchParams.set('connection_limit', '5')
+    if (!Number.isInteger(currentLimit) && Number.isInteger(desiredLimit) && desiredLimit > 0) {
+      databaseUrl.searchParams.set('connection_limit', String(desiredLimit))
     }
 
     return databaseUrl.toString()

@@ -1,6 +1,51 @@
+import path from 'path'
+import { fileURLToPath } from 'url'
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url))
+
 export const Config = {
   get port() {
     return Number(process.env.PORT) || 3333
+  },
+  get trustProxy() {
+    const raw = process.env.TRUST_PROXY
+    if (raw === undefined || raw === '') return 1
+    if (raw === 'true') return true
+    if (raw === 'false') return false
+    const num = Number(raw)
+    return Number.isNaN(num) ? raw : num
+  },
+  auth: {
+    get jwtSecret() {
+      return process.env.JWT_SECRET || ''
+    },
+    get jwtExpiresIn() {
+      return process.env.JWT_EXPIRES_IN || '7d'
+    },
+    get cookieName() {
+      return 'crm_session'
+    },
+    get cookieSecure() {
+      return (process.env.COOKIE_SECURE || 'auto').trim().toLowerCase()
+    },
+    get corsOrigin() {
+      return process.env.CORS_ORIGIN || ''
+    },
+  },
+  storage: {
+    get uploadDir() {
+      return process.env.UPLOAD_DIR
+        ? path.resolve(process.env.UPLOAD_DIR)
+        : path.resolve(__dirname, '../../uploads')
+    },
+    get maxAvatarBytes() {
+      const mb = Number(process.env.MAX_AVATAR_SIZE_MB) || 15
+      return mb * 1024 * 1024
+    },
+    get maxFileBytes() {
+      const mb = Number(process.env.MAX_FILE_SIZE_MB) || 25
+      return mb * 1024 * 1024
+    },
   },
   portalBj: {
     get email() {
@@ -23,6 +68,11 @@ export const Config = {
     },
     get chromiumPath() {
       return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || ''
+    },
+  },
+  resumoDiario: {
+    get cron() {
+      return process.env.RESUMO_DIARIO_CRON || '0 8 * * *'
     },
   },
 }
@@ -146,4 +196,10 @@ export const ErrorMessages = {
   propostaDataRequired: 'Data da proposta é obrigatória',
   propostaDataInvalid: 'Data da proposta inválida',
   accessDenied: 'Acesso negado',
+  authRequired: 'Autenticação obrigatória. Faça login novamente.',
+  arquivoRequired: 'Arquivo não fornecido',
+  arquivoInvalidType: 'Formato não permitido. Envie arquivos PNG, JPG, PDF, TXT, DOC, DOCX, XLS, XLSX, PPT ou PPTX.',
+  arquivoNotFound: 'Arquivo não encontrado',
+  invalidArquivoId: 'ID do arquivo inválido',
+  arquivoEntidadeInvalid: 'Entidade vinculada ao arquivo é inválida',
 }

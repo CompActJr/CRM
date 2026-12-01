@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react'
 import Field from '../common/Field'
+import { resolveMediaUrl } from '../../config/api'
 import { getPerfilLabel, getUserInitials } from '../../utils/userDisplay'
 import {
   deleteUsuarioAvatar,
@@ -136,7 +137,8 @@ function ModalMeuPerfil({ currentUser, onClose, onUpdateUser }) {
     }
   }
 
-  const showAvatarImage = currentUser?.avatarUrl && !avatarError
+  const avatarSrc = resolveMediaUrl(currentUser?.avatarUrl)
+  const showAvatarImage = avatarSrc && !avatarError
 
   return (
     <div
@@ -179,7 +181,7 @@ function ModalMeuPerfil({ currentUser, onClose, onUpdateUser }) {
             <div className="avatar avatarMedium">
               {showAvatarImage ? (
                 <img
-                  src={currentUser.avatarUrl}
+                  src={avatarSrc}
                   alt={currentUser.nome}
                   className="avatarImg"
                   onError={() => setAvatarError(true)}

@@ -3,6 +3,8 @@ import prisma from '../lib/prisma.js'
 import { parseDateInput, parseDateTimeInput } from '../utils/date.js'
 import { buildRelatorioExcelBuffer } from '../utils/relatorioExcel.js'
 import { buildRelatorioPdfBuffer } from '../utils/relatorioPdf.js'
+import { buildLeadUsuarioWhere } from '../utils/usuarioFilter.js'
+import { getEtapasPosVendaIds } from './etapas.service.js'
 import { calcularAnaliseGargalosPorEtapa } from './negocioEtapaHistorico.service.js'
 import { getMetasDashboardStats, normalizeTipoMeta } from './metas.service.js'
 import { getTermometroMej } from './dashboard.service.js'
@@ -194,7 +196,7 @@ const resolveResponsavelLabel = async (usuarioId) => {
 }
 
 const buildLeadReportFilterWhere = (filters) => ({
-  ...(filters.usuarioId ? { usuarioId: filters.usuarioId } : {}),
+  ...buildLeadUsuarioWhere(filters.usuarioId),
   ...buildLeadAttributeWhere(filters),
 })
 
@@ -250,7 +252,7 @@ const buildCurrentLeadWhere = (filters) => ({
   ...buildLeadAttributeWhere(filters, { includeStatus: false }),
   status: filters.status ?? 'Ativo',
   etapaFunil: { ordem: { lt: 4 } },
-  ...(filters.usuarioId ? { usuarioId: filters.usuarioId } : {}),
+  ...buildLeadUsuarioWhere(filters.usuarioId),
   negocios: {
     none: {
       motivoPerdaId: null,
@@ -282,9 +284,7 @@ export const gerarRelatorio = async (query) => {
   const leadWhere = buildLeadWhere(filters)
   const negocioWhere = buildNegocioWhere(filters)
 
-  const etapaFechado = await prisma.etapaFunil.findFirst({ where: { nome: 'Fechado' } })
-
-  const excludedEtapaIds = [etapaFechado?.id].filter(Boolean)
+  const excludedEtapaIds = await getEtapasPosVendaIds()
 
   const [
     leadsNoPeriodo,
@@ -311,11 +311,12 @@ export const gerarRelatorio = async (query) => {
         ...(excludedEtapaIds.length > 0 ? { etapaFunilId: { notIn: excludedEtapaIds } } : {}),
       },
     }),
-    etapaFechado
+    excludedEtapaIds.length > 0
       ? prisma.negocio.count({
         where: {
           ...negocioWhere,
-          etapaFunilId: etapaFechado.id,
+          motivoPerdaId: null,
+          etapaFunilId: { in: excludedEtapaIds },
         },
       })
       : Promise.resolve(0),

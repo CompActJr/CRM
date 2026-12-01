@@ -47,7 +47,7 @@ export const update = async (request, response, next) => {
 
 export const remove = async (request, response, next) => {
   try {
-    await negociosService.deleteNegocio(request.params.id, request.headers['x-usuario-id'])
+    await negociosService.deleteNegocio(request.params.id, request.user?.id)
     response.status(204).send()
   } catch (error) {
     next(error)
@@ -59,7 +59,7 @@ export const marcarPerdida = async (request, response, next) => {
     const negocio = await negociosService.marcarNegocioComoPerdida(
       request.params.id,
       request.body,
-      request.headers['x-usuario-id']
+      request.user?.id
     )
     response.json(negocio)
   } catch (error) {
@@ -72,7 +72,7 @@ export const ganhar = async (request, response, next) => {
     const negocio = await negociosService.ganharNegocio(
       request.params.id,
       request.body,
-      request.headers['x-usuario-id']
+      request.user?.id
     )
     response.json(negocio)
   } catch (error) {

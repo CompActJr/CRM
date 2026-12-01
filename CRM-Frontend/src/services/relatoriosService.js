@@ -1,6 +1,4 @@
-import { ApiConfig } from '../config/api.js'
-import { apiRequest } from './apiClient.js'
-import { loadSessionUser } from '../utils/authSession.js'
+import { apiDownload, apiRequest } from './apiClient.js'
 
 const buildQueryString = (params) => {
   const search = new URLSearchParams()
@@ -16,26 +14,8 @@ export const fetchRelatorio = (params) =>
 
 export const fetchRelatorioOpcoes = () => apiRequest('/relatorios/opcoes', { cache: 'no-store' })
 
-const downloadRelatorio = async (params, format) => {
-  const sessionUser = loadSessionUser()
-  const response = await fetch(`${ApiConfig.baseUrl}/relatorios/export/${format}${buildQueryString(params)}`, {
-    headers: sessionUser?.id ? { 'X-Usuario-Id': String(sessionUser.id) } : {},
-  })
+export const downloadRelatorioPdf = (params) =>
+  apiDownload(`/relatorios/export/pdf${buildQueryString(params)}`, 'relatorio-crm.pdf')
 
-  if (!response.ok) {
-    const data = await response.json().catch(() => ({}))
-    throw new Error(data.message || `Erro ao exportar relatório em ${format.toUpperCase()}`)
-  }
-
-  const blob = await response.blob()
-  const url = window.URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `relatorio-crm.${format === 'excel' ? 'xlsx' : 'pdf'}`
-  link.click()
-  link.remove()
-  window.URL.revokeObjectURL(url)
-}
-
-export const downloadRelatorioPdf = (params) => downloadRelatorio(params, 'pdf')
-export const downloadRelatorioExcel = (params) => downloadRelatorio(params, 'excel')
+export const downloadRelatorioExcel = (params) =>
+  apiDownload(`/relatorios/export/excel${buildQueryString(params)}`, 'relatorio-crm.xlsx')

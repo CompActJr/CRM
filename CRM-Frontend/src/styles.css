@@ -20,6 +20,7 @@
   --color-kanban-bg: #eaf0f8;
   --color-kanban-lost-bg: #fef2f2;
   --color-kanban-lost-border: #fecaca;
+  --color-kanban-lost-text: #b91c1c;
   --color-kanban-over: #e8f1ff;
   --color-scrollbar-track: #eef2f7;
   --color-scrollbar-thumb: #94a3b8;
@@ -50,6 +51,7 @@
   --color-kanban-bg: #0f172a;
   --color-kanban-lost-bg: #2a1215;
   --color-kanban-lost-border: #7f1d1d;
+  --color-kanban-lost-text: #fca5a5;
   --color-kanban-over: #172554;
   --color-scrollbar-track: #0f172a;
   --color-scrollbar-thumb: #475569;
@@ -81,6 +83,7 @@
     --color-kanban-bg: #0f172a;
     --color-kanban-lost-bg: #2a1215;
     --color-kanban-lost-border: #7f1d1d;
+    --color-kanban-lost-text: #fca5a5;
     --color-kanban-over: #172554;
     --color-scrollbar-track: #0f172a;
     --color-scrollbar-thumb: #475569;
@@ -109,6 +112,7 @@
     --color-kanban-bg: light-dark(#eaf0f8, #0f172a);
     --color-kanban-lost-bg: light-dark(#fef2f2, #2a1215);
     --color-kanban-lost-border: light-dark(#fecaca, #7f1d1d);
+    --color-kanban-lost-text: light-dark(#b91c1c, #fca5a5);
     --color-kanban-over: light-dark(#e8f1ff, #172554);
     --color-scrollbar-track: light-dark(#eef2f7, #0f172a);
     --color-scrollbar-thumb: light-dark(#94a3b8, #475569);
@@ -1439,6 +1443,10 @@ th {
   font-size: 14px;
 }
 
+.fullLine {
+  grid-column: 1 / -1;
+}
+
 .stageHistoryOption {
   display: flex;
   align-items: flex-start;
@@ -1569,7 +1577,7 @@ th {
   background: var(--color-kanban-bg);
   border: 1px solid var(--color-border);
   border-radius: 4px;
-  padding: 12px;
+  padding: 12px 12px 84px;
   min-height: 520px;
   max-height: calc(100vh - 220px);
   overflow-y: auto;
@@ -1652,6 +1660,8 @@ th {
 .opCardDragHandle {
   cursor: grab;
   touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .opCardDragHandle:active {
@@ -1673,6 +1683,112 @@ th {
   outline: 2px dashed #3b82f6;
   outline-offset: 2px;
   background: var(--color-kanban-over);
+}
+
+.funilLostZone {
+  position: fixed;
+  right: 28px;
+  bottom: 24px;
+  z-index: 40;
+  width: 288px;
+  max-width: calc(100vw - 32px);
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: 6px;
+  border: 1.5px dashed var(--color-kanban-lost-border);
+  background: var(--color-kanban-lost-bg);
+  color: var(--color-kanban-lost-text);
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.12);
+  pointer-events: none;
+  -webkit-user-select: none;
+  user-select: none;
+  opacity: 0.92;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .funilLostZone,
+  .funilLostZoneIcon {
+    transition: border-color 0.16s ease, box-shadow 0.16s ease, background-color 0.16s ease, opacity 0.16s ease, transform 0.16s ease;
+  }
+}
+
+.funilLostZone.isDragging {
+  z-index: 900;
+  pointer-events: auto;
+  opacity: 1;
+  border-width: 2px;
+  border-color: #ef4444;
+  box-shadow: 0 12px 30px rgba(220, 38, 38, 0.18);
+}
+
+.funilLostZone.isOver {
+  border-style: solid;
+  border-color: #dc2626;
+  box-shadow: 0 0 0 4px rgba(220, 38, 38, 0.22), 0 16px 34px rgba(220, 38, 38, 0.26);
+}
+
+.funilLostZone.isBlocked {
+  border-color: var(--color-border-hover);
+  background: var(--color-surface-alt);
+  color: var(--color-text-muted);
+  box-shadow: 0 8px 22px rgba(15, 23, 42, 0.1);
+}
+
+.funilLostZoneIcon {
+  width: 36px;
+  height: 36px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: rgba(220, 38, 38, 0.12);
+  color: inherit;
+}
+
+.funilLostZone.isOver .funilLostZoneIcon {
+  background: #dc2626;
+  color: #ffffff;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .funilLostZone.isOver .funilLostZoneIcon {
+    transform: scale(1.1);
+  }
+}
+
+.funilLostZone.isBlocked .funilLostZoneIcon {
+  background: var(--color-secondary-bg);
+  color: var(--color-text-muted);
+}
+
+.funilLostZoneText {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.funilLostZoneText strong {
+  font-size: 13.5px;
+  font-weight: 800;
+  line-height: 1.25;
+}
+
+.funilLostZoneText span {
+  font-size: 12px;
+  opacity: 0.88;
+  line-height: 1.3;
+}
+
+@media (max-width: 640px) {
+  .funilLostZone {
+    right: 16px;
+    left: 16px;
+    bottom: 16px;
+    width: auto;
+  }
 }
 
 .opCard h3 {
@@ -2645,6 +2761,123 @@ th {
   margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid var(--color-border-subtle);
+}
+
+.propostaList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.propostaCard {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 4px;
+  padding: 16px;
+}
+
+.propostaCardMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.propostaCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.propostaCardTitle {
+  font-size: 15px;
+}
+
+.propostaValor {
+  white-space: nowrap;
+}
+
+.propostaCardDescription {
+  margin: 12px 0;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+}
+
+.propostaCardFooter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.propostaCardActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.propostaCardAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.propostaCardAction:disabled {
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+.propostaAnexosList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.propostaAnexoItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 4px;
+  background: var(--color-surface-alt);
+  font-size: 13px;
+}
+
+.propostaAnexoName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.propostaAnexoActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .leadActionBar {

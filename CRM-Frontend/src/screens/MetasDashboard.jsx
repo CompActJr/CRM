@@ -19,6 +19,7 @@ import Metric from '../components/common/Metric'
 import SearchableSelect from '../components/common/SearchableSelect'
 import { fetchMetasContribuicoes, fetchMetasDashboard } from '../services/metasService'
 import { fetchUsuariosOpcoes } from '../services/usuariosService'
+import { resolveMediaUrl } from '../config/api'
 
 const formatDatePtBr = (value) => {
   if (!value) return '-'
@@ -375,7 +376,7 @@ function MetasDashboard({ onViewLead, onViewNegocio, onEditUsuario, setScreen })
                           width: '40px',
                           height: '40px',
                           borderRadius: '50%',
-                          background: meta.usuarioAvatar ? `url(${meta.usuarioAvatar}) center/cover` : 'var(--color-primary-light, #e0f2fe)',
+                          background: resolveMediaUrl(meta.usuarioAvatar) ? `url(${resolveMediaUrl(meta.usuarioAvatar)}) center/cover` : 'var(--color-primary-light, #e0f2fe)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',
@@ -513,7 +514,7 @@ function MetasDashboard({ onViewLead, onViewNegocio, onEditUsuario, setScreen })
                           width: '32px',
                           height: '32px',
                           borderRadius: '50%',
-                          background: item.avatarUrl ? `url(${item.avatarUrl}) center/cover` : 'var(--color-primary-light, #e0f2fe)',
+                          background: resolveMediaUrl(item.avatarUrl) ? `url(${resolveMediaUrl(item.avatarUrl)}) center/cover` : 'var(--color-primary-light, #e0f2fe)',
                           display: 'flex',
                           alignItems: 'center',
                           justifyContent: 'center',

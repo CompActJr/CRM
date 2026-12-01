@@ -12,6 +12,7 @@ import {
 } from 'lucide-react'
 import { isAdministrador } from '../../utils/userAccess'
 import { getPerfilLabel, getUserInitials } from '../../utils/userDisplay'
+import { resolveMediaUrl } from '../../config/api'
 import ModalMeuPerfil from '../usuarios/ModalMeuPerfil'
 
 const StatusMetaRegra = 'Status: Atingida (≥ 100%), Em Andamento (> 0% e < 100%) e Não Iniciada (0 registros).'
@@ -53,10 +54,11 @@ const MetasDesempenhoDocs = [
 
 function UserAvatar({ user, size, className = '' }) {
   const [imgError, setImgError] = useState(false)
+  const avatarSrc = resolveMediaUrl(user?.avatarUrl)
 
   useEffect(() => {
     setImgError(false)
-  }, [user?.avatarUrl])
+  }, [avatarSrc])
 
   const style = size
     ? { width: size, height: size, fontSize: `${Math.round(size * 0.38)}px` }
@@ -64,9 +66,9 @@ function UserAvatar({ user, size, className = '' }) {
 
   return (
     <div className={`avatar ${className}`} style={style}>
-      {user?.avatarUrl && !imgError ? (
+      {avatarSrc && !imgError ? (
         <img
-          src={user.avatarUrl}
+          src={avatarSrc}
           alt={user.nome}
           className="avatarImg"
           onError={() => setImgError(true)}

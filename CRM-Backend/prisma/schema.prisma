@@ -39,6 +39,14 @@ enum PropostaStatus {
   Recusada
 }
 
+enum ArquivoEntidade {
+  Lead
+  Negocio
+  Proposta
+  Interacao
+  Geral
+}
+
 model Usuario {
   id                          Int                           @id @default(autoincrement())
   nome                        String                        @db.VarChar(120)
@@ -55,7 +63,7 @@ model Usuario {
   ativarMetaEntradasContato   Boolean                       @default(false) @map("ativar_meta_entradas_contato")
   ativarMetaDiagnosticos      Boolean                       @default(false) @map("ativar_meta_diagnosticos")
   quantidadeLeads             Int                           @default(0) @map("quantidade_leads")
-  quantidadeNegociacoes      Int                           @default(0) @map("quantidade_negociacoes")
+  quantidadeNegociacoes       Int                           @default(0) @map("quantidade_negociacoes")
   quantidadeEntradasContato   Int                           @default(0) @map("quantidade_entradas_contato")
   quantidadeDiagnosticos      Int                           @default(0) @map("quantidade_diagnosticos")
   metaPeriodoInicio           DateTime?                     @map("meta_periodo_inicio") @db.Date
@@ -70,6 +78,7 @@ model Usuario {
   propostas                   Proposta[]
   historicoResponsavelLead    LeadResponsavelHistorico[]
   historicoResponsavelNegocio NegocioResponsavelHistorico[]
+  arquivos                    Arquivo[]
 
   @@map("usuario")
 }
@@ -136,6 +145,7 @@ model Lead {
   tarefas               Tarefa[]
   historicoEtapas       LeadEtapaHistorico[]
   historicoResponsaveis LeadResponsavelHistorico[]
+  arquivos              Arquivo[]
 
   @@index([usuarioId])
   @@index([etapaFunilId])
@@ -164,6 +174,7 @@ model Negocio {
   propostas             Proposta[]
   historicoEtapas       NegocioEtapaHistorico[]
   historicoResponsaveis NegocioResponsavelHistorico[]
+  arquivos              Arquivo[]
 
   @@index([leadId])
   @@index([etapaFunilId])
@@ -219,6 +230,7 @@ model Proposta {
   updatedAt    DateTime       @updatedAt @map("updated_at")
   negocio      Negocio        @relation(fields: [negocioId], references: [id], onDelete: Cascade)
   usuario      Usuario        @relation(fields: [usuarioId], references: [id])
+  arquivos     Arquivo[]
 
   @@index([negocioId])
   @@index([usuarioId])
@@ -262,6 +274,7 @@ model Interacao {
   lead          Lead          @relation(fields: [leadId], references: [id], onDelete: Cascade)
   negocio       Negocio?      @relation(fields: [negocioId], references: [id], onDelete: SetNull)
   usuario       Usuario       @relation(fields: [usuarioId], references: [id])
+  arquivos      Arquivo[]
 
   @@index([leadId])
   @@index([negocioId])
@@ -301,21 +314,90 @@ model NegocioResponsavelHistorico {
   @@index([entradaEm])
   @@map("negocio_responsavel_historico")
 }
+
 model TermometroMej {
-  id                 Int       @id @default(autoincrement())
-  ano                Int       @unique
-  alcancado          Decimal   @default(0) @db.Decimal(12, 2)
-  meta               Decimal   @default(0) @db.Decimal(12, 2)
-  gap                Decimal   @default(0) @db.Decimal(12, 2)
-  percentual         Decimal   @default(0) @db.Decimal(6, 2)
-  coletadoEm         DateTime? @map("coletado_em")
-  ultimoStatusColeta String    @default("PENDENTE") @map("ultimo_status_coleta") @db.VarChar(20)
-  ultimoErro         String?   @map("ultimo_erro") @db.Text
-  ultimaTentativaEm  DateTime? @map("ultima_tentativa_em")
-  sincronizacoesManuaisDia      Int     @default(0) @map("sincronizacoes_manuais_dia")
-  ultimaSincronizacaoManualData String? @map("ultima_sincronizacao_manual_data") @db.VarChar(10)
-  createdAt          DateTime  @default(now()) @map("created_at")
-  updatedAt          DateTime  @updatedAt @map("updated_at")
+  id                            Int       @id @default(autoincrement())
+  ano                           Int       @unique
+  alcancado                     Decimal   @default(0) @db.Decimal(12, 2)
+  meta                          Decimal   @default(0) @db.Decimal(12, 2)
+  gap                           Decimal   @default(0) @db.Decimal(12, 2)
+  percentual                    Decimal   @default(0) @db.Decimal(6, 2)
+  coletadoEm                    DateTime? @map("coletado_em")
+  ultimoStatusColeta            String    @default("PENDENTE") @map("ultimo_status_coleta") @db.VarChar(20)
+  ultimoErro                    String?   @map("ultimo_erro") @db.Text
+  ultimaTentativaEm             DateTime? @map("ultima_tentativa_em")
+  sincronizacoesManuaisDia      Int       @default(0) @map("sincronizacoes_manuais_dia")
+  ultimaSincronizacaoManualData String?   @map("ultima_sincronizacao_manual_data") @db.VarChar(10)
+  createdAt                     DateTime  @default(now()) @map("created_at")
+  updatedAt                     DateTime  @updatedAt @map("updated_at")
 
   @@map("termometro_mej")
+}
+
+model Arquivo {
+  id           Int             @id @default(autoincrement())
+  nomeOriginal String          @map("nome_original") @db.VarChar(255)
+  chaveStorage String          @unique @map("chave_storage") @db.VarChar(255)
+  mimeType     String          @map("mime_type") @db.VarChar(150)
+  tamanhoBytes Int             @map("tamanho_bytes")
+  extensao     String          @db.VarChar(20)
+  entidadeTipo ArquivoEntidade @default(Geral) @map("entidade_tipo")
+  leadId       Int?            @map("lead_id")
+  negocioId    Int?            @map("negocio_id")
+  propostaId   Int?            @map("proposta_id")
+  interacaoId  Int?            @map("interacao_id")
+  usuarioId    Int             @map("usuario_id")
+  createdAt    DateTime        @default(now()) @map("created_at")
+  lead         Lead?           @relation(fields: [leadId], references: [id], onDelete: SetNull)
+  negocio      Negocio?        @relation(fields: [negocioId], references: [id], onDelete: SetNull)
+  proposta     Proposta?       @relation(fields: [propostaId], references: [id], onDelete: SetNull)
+  interacao    Interacao?      @relation(fields: [interacaoId], references: [id], onDelete: SetNull)
+  usuario      Usuario         @relation(fields: [usuarioId], references: [id])
+
+  @@index([entidadeTipo])
+  @@index([leadId])
+  @@index([negocioId])
+  @@index([propostaId])
+  @@index([interacaoId])
+  @@index([usuarioId])
+  @@map("arquivo")
+}
+
+model CanalNotificacao {
+  id                    Int                    @id @default(autoincrement())
+  nome                  String                 @map("nome") @db.VarChar(80)
+  provider              String                 @map("provider") @db.VarChar(20)
+  config                Json                   @map("config")
+  ativo                 Boolean                @default(true) @map("ativo")
+  inscricaoNotificacaos InscricaoNotificacao[]
+  logNotificacaos       LogNotificacao[]
+
+  @@map("canal_notificacao")
+}
+
+model InscricaoNotificacao {
+  id      Int              @id @default(autoincrement())
+  evento  String           @map("evento") @db.VarChar(40)
+  canalId Int              @map("canal_id")
+  canal   CanalNotificacao @relation(fields: [canalId], references: [id], onDelete: Cascade)
+
+  @@unique([evento, canalId])
+  @@map("inscricao_notificacao")
+}
+
+model LogNotificacao {
+  id             Int              @id @default(autoincrement())
+  evento         String           @map("evento") @db.VarChar(40)
+  canalId        Int              @map("canal_id")
+  canal          CanalNotificacao @relation(fields: [canalId], references: [id], onDelete: Restrict)
+  dataReferencia DateTime         @map("data_referencia") @db.Date
+  status         String           @map("status") @db.VarChar(15)
+  tentativas     Int              @default(0) @map("tentativas")
+  erro           String?          @map("erro")
+  enviadoEm      DateTime?        @map("enviado_em")
+  createdAt      DateTime         @default(now()) @map("created_at")
+  updatedAt      DateTime         @default(now()) @updatedAt @map("updated_at")
+
+  @@unique([evento, canalId, dataReferencia])
+  @@map("log_notificacao")
 }
