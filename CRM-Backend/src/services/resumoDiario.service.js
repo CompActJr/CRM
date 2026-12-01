@@ -1,3 +1,4 @@
+import { Config, isEtapaPosVenda } from '../config/constants.js'
 import prisma from '../lib/prisma.js'
 
 const TIME_ZONE = 'America/Sao_Paulo'
@@ -71,9 +72,10 @@ const getTemperaturaTransicao = (item, desde, now) => {
   }
 }
 
-const buildLink = (baseUrl, path) => {
-  if (!baseUrl) return path
-  return `${String(baseUrl).replace(/\/$/, '')}${path}`
+const buildEntityLink = (baseUrl, { negocioId, leadId }) => {
+  const hashPath = negocioId ? `/#/negocios/${negocioId}` : `/#/leads/${leadId}`
+  if (!baseUrl) return hashPath
+  return `${String(baseUrl).replace(/\/$/, '')}${hashPath}`
 }
 
 const mapStageItem = (item, tipo, now, baseUrl) => {
@@ -83,13 +85,21 @@ const mapStageItem = (item, tipo, now, baseUrl) => {
   const isLead = tipo === 'lead'
   const nome = isLead ? (item.empresa || item.nome) : item.titulo
   const leadNome = isLead ? item.nome : item.lead?.nome
-  const id = isLead ? item.id : item.id
+  const responsaveisLista =
+    item.responsaveis && item.responsaveis.length > 0
+      ? item.responsaveis.map(({ id: responsavelId, nome: responsavelNome }) => ({
+          id: responsavelId,
+          nome: responsavelNome,
+        }))
+      : item.usuario
+        ? [{ id: item.usuario.id, nome: item.usuario.nome }]
+        : []
 
   return {
-    id,
-    tipo: tipo,
-    nome: nome,
-    leadNome: leadNome,
+    id: item.id,
+    tipo,
+    nome,
+    leadNome,
     etapa: item.etapaFunil?.nome ?? null,
     entradaNaEtapa: Number.isFinite(entradaDate?.getTime())
         ? entradaDate.toISOString()
@@ -98,11 +108,8 @@ const mapStageItem = (item, tipo, now, baseUrl) => {
     temperatura: diasNaEtapa === null
         ? null
         : getTemperatura(diasNaEtapa),
-    responsaveis: item.responsaveis?.map(({ id: responsavelId, nome }) => ({
-      id: responsavelId,
-      nome,
-    })) ?? (item.usuario ? [{ id: item.usuario.id, nome: item.usuario.nome }] : []),
-    link: buildLink(baseUrl, isLead ? `/leads/${id}` : `/negocios/${id}`),
+    responsaveis: responsaveisLista,
+    link: buildEntityLink(baseUrl, isLead ? { leadId: item.id } : { negocioId: item.id }),
   }
 }
 
@@ -119,8 +126,7 @@ const mapTask = (task, hoje, baseUrl) => {
     lead: task.lead?.nome ?? null,
     negocio: task.negocio?.titulo ?? null,
     responsavel: task.usuario?.nome ?? null,
-    link: buildLink(baseUrl,task.negocioId
-        ? `/negocios/${task.negocioId}` : `/leads/${task.leadId}`),
+    link: buildEntityLink(baseUrl, { negocioId: task.negocioId, leadId: task.leadId }),
   }
 }
 
@@ -131,10 +137,7 @@ const mapMeeting = (interacao, baseUrl) => ({
   lead: interacao.lead?.nome ?? null,
   negocio: interacao.negocio?.titulo ?? null,
   responsavel: interacao.usuario?.nome ?? null,
-  link: buildLink(
-    baseUrl,
-    interacao.negocioId ? `/negocios/${interacao.negocioId}` : `/leads/${interacao.leadId}`
-  ),
+  link: buildEntityLink(baseUrl, { negocioId: interacao.negocioId, leadId: interacao.leadId }),
 })
 
 const defaultOptions = () => ({})
@@ -164,14 +167,18 @@ export const gerarResumoDiario = async (options = defaultOptions()) => {
   if (!Number.isFinite(desde.getTime()) || desde > now) {
     throw new Error('Data de referência do último envio inválida.')
   }
-  const baseUrl = options.baseUrl ?? process.env.FRONTEND_URL ?? ''
+  const firstCorsOrigin = Config.auth.corsOrigin
+    .split(',')
+    .map((origin) => origin.trim())
+    .find((origin) => /^https?:\/\//i.test(origin))
+  const baseUrl = options.baseUrl ?? (process.env.FRONTEND_URL || firstCorsOrigin || '')
   const stageInclude = {
     historicoEtapas: {
       where: { saidaEm: null },
       orderBy: { entradaEm: 'desc' },
       take: 1,
     },
-    etapaFunil: { select: { nome: true } },
+    etapaFunil: { select: { nome: true, ordem: true } },
   }
 
   const [tarefas, reunioes, leads, negocios] = await Promise.all([
@@ -197,15 +204,26 @@ export const gerarResumoDiario = async (options = defaultOptions()) => {
       orderBy: { dataInteracao: 'asc' },
     }),
     prisma.lead.findMany({
-      where: { status: 'Ativo' },
+      where: {
+        status: 'Ativo',
+        motivoPerdaId: null,
+        etapaFunil: { ordem: { lt: 4 } },
+        negocios: {
+          none: {
+            motivoPerdaId: null,
+            etapaFunil: { ordem: { gte: 4, lte: 6 } },
+          },
+        },
+      },
       include: {
         ...stageInclude,
         usuario: { select: { id: true, nome: true } },
+        responsaveis: { select: { id: true, nome: true } },
       },
       orderBy: { id: 'asc' },
     }),
     prisma.negocio.findMany({
-      where: { etapaFunil: { nome: { notIn: ['Fechado', 'Perdida'] } } },
+      where: { motivoPerdaId: null },
       include: {
         ...stageInclude,
         lead: { select: { nome: true } },
@@ -215,6 +233,9 @@ export const gerarResumoDiario = async (options = defaultOptions()) => {
     }),
   ])
 
+  const leadsAbertos = leads.filter((lead) => !isEtapaPosVenda(lead.etapaFunil))
+  const negociosAbertos = negocios.filter((negocio) => !isEtapaPosVenda(negocio.etapaFunil))
+
   const tarefasPayload = tarefas.map((task) => mapTask(task, dateKey, baseUrl))
   const reunioesPayload = reunioes.map((interacao) => mapMeeting(interacao, baseUrl))
   const agruparPorTemperatura = (items) => ({
@@ -223,10 +244,10 @@ export const gerarResumoDiario = async (options = defaultOptions()) => {
     frios: items.filter(({ temperatura }) => temperatura === 'Frio'),
   })
   const leadsPayload = agruparPorTemperatura(
-      leads.map((lead) => mapStageItem(lead, 'lead', now, baseUrl))
+    leadsAbertos.map((lead) => mapStageItem(lead, 'lead', now, baseUrl))
   )
   const negociosPayload = agruparPorTemperatura(
-      negocios.map((negocio) => mapStageItem(negocio, 'negocio', now, baseUrl))
+    negociosAbertos.map((negocio) => mapStageItem(negocio, 'negocio', now, baseUrl))
   )
   const identificarTransicoes = (items) =>
       items

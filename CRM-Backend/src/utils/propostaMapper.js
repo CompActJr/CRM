@@ -28,14 +28,14 @@ export const propostaInclude = {
 }
 
 export const propostaPdfInclude = {
-  usuarioId: { select: { id: true, nome: true, email: true, cargo: true } },
+  usuario: { select: { id: true, nome: true, email: true, cargo: true } },
   negocio: {
     include: {
       lead: {
         select: { nome: true, empresa: true, email: true, telefone: true, cidade: true },
       },
       etapaFunil: { select: { nome: true } },
-      usuarioId: { select: { nome: true } },
+      responsaveis: { select: { nome: true }, orderBy: { id: 'asc' } },
     },
   },
 }
@@ -52,4 +52,5 @@ export const mapPropostaToResponse = (proposta) => ({
   arquivos: proposta.arquivos ?? [],
   negocioId: proposta.negocioId,
   usuarioId: proposta.usuarioId,
+  responsavel: proposta.usuario?.nome ?? null,
 })

@@ -74,11 +74,15 @@ export const buildPropostaPdfBuffer = (proposta) => {
       doc.font('Helvetica').text(proposta.observacoes.trim())
     }
 
+    const responsaveisNegocio =
+      negocio?.responsaveis?.map((item) => item.nome).filter(Boolean).join(', ') ||
+      negocio?.usuario?.nome
+
     drawSectionTitle(doc, 'Negocio')
     drawField(doc, 'Título', negocio?.titulo)
     drawField(doc, 'Etapa do funil', negocio?.etapaFunil?.nome)
     drawField(doc, 'Valor estimado', formatCurrencyBr(negocio?.valorEstimado ?? 0))
-    drawField(doc, 'Responsável comercial', negocio?.usuario?.nome)
+    drawField(doc, 'Responsável comercial', responsaveisNegocio)
 
     drawSectionTitle(doc, 'Cliente / Lead')
     drawField(doc, 'Nome', lead?.nome)

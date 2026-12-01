@@ -116,10 +116,12 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
   }, [])
 
   useEffect(() => {
-    if (!editingId) {
-      setForm(buildEmptyForm(currentUser))
+    if (!editingId && currentUser?.id) {
+      setForm((previous) =>
+        previous.usuarioId ? previous : { ...previous, usuarioId: String(currentUser.id) }
+      )
     }
-  }, [currentUser, editingId])
+  }, [currentUser?.id, editingId])
 
   const clearFileInput = () => {
     if (fileInputRef.current) {
@@ -517,9 +519,9 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
       ) : (
           <div className="propostaList">
             {propostas.map((proposta) => {
-              const responsavel = usuarios.find(
-                  (usuario) => Number(usuario.id) === Number(proposta.usuarioId)
-              )?.nome
+              const responsavel =
+                proposta.responsavel ??
+                usuarios.find((usuario) => Number(usuario.id) === Number(proposta.usuarioId))?.nome
 
               return (
                   <article className="propostaCard" key={proposta.id}>
