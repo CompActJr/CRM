@@ -22,17 +22,26 @@ export const upload = async (request, response, next) => {
   }
 }
 
+const INLINE_PREVIEW_MIMES = new Set([
+  'application/pdf',
+  'image/png',
+  'image/jpeg',
+  'text/plain; charset=utf-8',
+])
+
 export const download = async (request, response, next) => {
   try {
     const { arquivo, filePath } = await arquivosService.getArquivoForDownload(request.params.id)
     const fallbackName = arquivo.nomeOriginal.replace(/[^\x20-\x7E]/g, '_').replace(/"/g, '')
     const encodedName = encodeURIComponent(arquivo.nomeOriginal)
+    const wantsInline = request.query.inline === '1' || request.query.inline === 'true'
+    const dispositionType = wantsInline && INLINE_PREVIEW_MIMES.has(arquivo.mimeType) ? 'inline' : 'attachment'
 
     response.setHeader('Content-Type', arquivo.mimeType)
     response.setHeader('X-Content-Type-Options', 'nosniff')
     response.setHeader(
       'Content-Disposition',
-      `attachment; filename="${fallbackName}"; filename*=UTF-8''${encodedName}`
+      `${dispositionType}; filename="${fallbackName}"; filename*=UTF-8''${encodedName}`
     )
     response.sendFile(filePath)
   } catch (error) {

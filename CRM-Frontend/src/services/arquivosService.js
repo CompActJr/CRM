@@ -1,4 +1,4 @@
-import { apiDownload, apiRequest } from './apiClient.js'
+import { apiDownload, apiPreview, apiRequest } from './apiClient.js'
 
 const buildQuery = (params = {}) => {
   const search = new URLSearchParams()
@@ -29,6 +29,9 @@ export const uploadArquivo = (file, relations = {}) => {
 
 export const downloadArquivo = (id, nomeOriginal = `arquivo-${id}`) =>
   apiDownload(`/arquivos/${id}/download`, nomeOriginal)
+
+export const viewArquivo = (id, nomeOriginal = `arquivo-${id}`) =>
+  apiPreview(`/arquivos/${id}/download?inline=1`, nomeOriginal)
 
 export const deleteArquivo = (id) =>
   apiRequest(`/arquivos/${id}`, {

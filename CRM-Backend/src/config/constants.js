@@ -70,6 +70,11 @@ export const Config = {
       return process.env.PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH || ''
     },
   },
+  resumoDiario: {
+    get cron() {
+      return process.env.RESUMO_DIARIO_CRON || '0 8 * * *'
+    },
+  },
 }
 
 export const NEGOCIO_PERDIDO_INTERACAO_PREFIX = 'Negocio marcada como perdida. Motivo: '
@@ -193,7 +198,7 @@ export const ErrorMessages = {
   accessDenied: 'Acesso negado',
   authRequired: 'Autenticação obrigatória. Faça login novamente.',
   arquivoRequired: 'Arquivo não fornecido',
-  arquivoInvalidType: 'Formato não permitido. Envie apenas arquivos .pdf, .txt ou .docx.',
+  arquivoInvalidType: 'Formato não permitido. Envie arquivos PNG, JPG, PDF, TXT, DOC, DOCX, XLS, XLSX, PPT ou PPTX.',
   arquivoNotFound: 'Arquivo não encontrado',
   invalidArquivoId: 'ID do arquivo inválido',
   arquivoEntidadeInvalid: 'Entidade vinculada ao arquivo é inválida',

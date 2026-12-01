@@ -3,10 +3,82 @@ import { ErrorMessages } from '../config/constants.js'
 import { deletePrivateFile, getPrivateFilePath, savePrivateFile } from '../lib/localStorage.js'
 import prisma from '../lib/prisma.js'
 
-const CANONICAL_MIME_BY_EXT = {
+const EXTENSION_MIME_BASE = {
   pdf: 'application/pdf',
-  txt: 'text/plain; charset=utf-8',
+  txt: 'text/plain',
+  png: 'image/png',
+  jpg: 'image/jpeg',
+  jpeg: 'image/jpeg',
+  doc: 'application/msword',
   docx: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+  xls: 'application/vnd.ms-excel',
+  xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  ppt: 'application/vnd.ms-powerpoint',
+  pptx: 'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+}
+
+const CANONICAL_MIME_BY_EXT = {
+  ...EXTENSION_MIME_BASE,
+  txt: 'text/plain; charset=utf-8',
+}
+
+export const ALLOWED_ARQUIVO_EXTENSIONS = new Set(Object.keys(CANONICAL_MIME_BY_EXT))
+
+export const ALLOWED_ARQUIVO_MIME_TYPES = new Set([
+  ...Object.values(EXTENSION_MIME_BASE),
+  'image/jpg',
+  'application/octet-stream',
+])
+
+const OLE2_HEADER = Buffer.from([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1])
+const ZIP_LOCAL_FILE_HEADER = Buffer.from([0x50, 0x4b, 0x03, 0x04])
+const PNG_HEADER = Buffer.from([0x89, 0x50, 0x4e, 0x47])
+const JPEG_HEADER = Buffer.from([0xff, 0xd8, 0xff])
+
+const hasHeaderAtStart = (buffer, expected) =>
+  buffer.length >= expected.length && buffer.subarray(0, expected.length).equals(expected)
+
+const BUFFER_VALIDATORS = {
+  pdf: {
+    check: (buffer) => buffer.subarray(0, 16).toString('ascii').includes('%PDF-'),
+    message: () => 'O arquivo enviado não possui cabeçalho PDF válido.',
+  },
+  png: {
+    check: (buffer) => hasHeaderAtStart(buffer, PNG_HEADER),
+    message: () => 'O arquivo enviado não é uma imagem PNG válida.',
+  },
+  jpeg: {
+    check: (buffer) => hasHeaderAtStart(buffer, JPEG_HEADER),
+    message: () => 'O arquivo enviado não é uma imagem JPEG válida.',
+  },
+  ooxml: {
+    check: (buffer) => hasHeaderAtStart(buffer, ZIP_LOCAL_FILE_HEADER),
+    message: (ext) => `O arquivo enviado não é um documento ${ext.toUpperCase()} válido.`,
+  },
+  ole2: {
+    check: (buffer, ext) =>
+      hasHeaderAtStart(buffer, OLE2_HEADER) ||
+      (ext === 'doc' && buffer.subarray(0, 5).toString('ascii') === '{\\rtf'),
+    message: (ext) => `O arquivo enviado não é um documento ${ext.toUpperCase()} válido.`,
+  },
+  txt: {
+    check: (buffer) => !buffer.includes(0x00),
+    message: () => 'O arquivo .txt contém conteúdo binário inválido.',
+  },
+}
+
+const VALIDATOR_KEY_BY_EXT = {
+  pdf: 'pdf',
+  png: 'png',
+  jpg: 'jpeg',
+  jpeg: 'jpeg',
+  docx: 'ooxml',
+  xlsx: 'ooxml',
+  pptx: 'ooxml',
+  doc: 'ole2',
+  xls: 'ole2',
+  ppt: 'ole2',
+  txt: 'txt',
 }
 
 const parseId = (value) => {
@@ -28,32 +100,11 @@ const assertValidDocumentBuffer = (buffer, extension) => {
     throw error
   }
 
-  if (extension === 'pdf') {
-    const head = buffer.subarray(0, 16).toString('ascii')
-    if (!head.includes('%PDF-')) {
-      const error = new Error('O arquivo enviado não possui cabeçalho PDF válido.')
-      error.statusCode = 400
-      throw error
-    }
-    return
-  }
-
-  if (extension === 'docx') {
-    const isZip = buffer.length >= 4 && buffer[0] === 0x50 && buffer[1] === 0x4b && buffer[2] === 0x03 && buffer[3] === 0x04
-    if (!isZip) {
-      const error = new Error('O arquivo enviado não é um documento DOCX válido.')
-      error.statusCode = 400
-      throw error
-    }
-    return
-  }
-
-  if (extension === 'txt') {
-    if (buffer.includes(0x00)) {
-      const error = new Error('O arquivo .txt contém conteúdo binário inválido.')
-      error.statusCode = 400
-      throw error
-    }
+  const validator = BUFFER_VALIDATORS[VALIDATOR_KEY_BY_EXT[extension]]
+  if (validator && !validator.check(buffer, extension)) {
+    const error = new Error(validator.message(extension))
+    error.statusCode = 400
+    throw error
   }
 }
 

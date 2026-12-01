@@ -1439,6 +1439,10 @@ th {
   font-size: 14px;
 }
 
+.fullLine {
+  grid-column: 1 / -1;
+}
+
 .stageHistoryOption {
   display: flex;
   align-items: flex-start;
@@ -2645,6 +2649,123 @@ th {
   margin-top: 16px;
   padding-top: 16px;
   border-top: 1px solid var(--color-border-subtle);
+}
+
+.propostaList {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.propostaCard {
+  background: var(--color-surface);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 4px;
+  padding: 16px;
+}
+
+.propostaCardMeta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 12px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.propostaCardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.propostaCardTitle {
+  font-size: 15px;
+}
+
+.propostaValor {
+  white-space: nowrap;
+}
+
+.propostaCardDescription {
+  margin: 12px 0;
+  color: var(--color-text-secondary);
+  font-size: 14px;
+}
+
+.propostaCardFooter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--color-border-subtle);
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.propostaCardActions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.propostaCardAction {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4px;
+  border: none;
+  background: transparent;
+  color: var(--color-primary);
+  cursor: pointer;
+}
+
+.propostaCardAction:disabled {
+  color: var(--color-text-secondary);
+  cursor: not-allowed;
+}
+
+.propostaAnexosList {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.propostaAnexoItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: 4px;
+  background: var(--color-surface-alt);
+  font-size: 13px;
+}
+
+.propostaAnexoName {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  color: var(--color-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.propostaAnexoActions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
 }
 
 .leadActionBar {

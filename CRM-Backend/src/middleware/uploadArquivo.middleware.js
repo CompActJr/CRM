@@ -1,15 +1,11 @@
 import multer from 'multer'
 import { Config, ErrorMessages } from '../config/constants.js'
+import {
+  ALLOWED_ARQUIVO_EXTENSIONS,
+  ALLOWED_ARQUIVO_MIME_TYPES,
+} from '../services/arquivos.service.js'
 
 const storage = multer.memoryStorage()
-
-const ALLOWED_EXTENSIONS = new Set(['pdf', 'txt', 'docx'])
-const ALLOWED_MIME_TYPES = new Set([
-  'application/pdf',
-  'text/plain',
-  'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-  'application/octet-stream',
-])
 
 const getExtension = (filename = '') => {
   const parts = String(filename).toLowerCase().split('.')
@@ -18,9 +14,9 @@ const getExtension = (filename = '') => {
 
 const fileFilter = (_request, file, callback) => {
   const extension = getExtension(file.originalname)
-  const mimeAllowed = ALLOWED_MIME_TYPES.has(file.mimetype)
+  const mimeAllowed = ALLOWED_ARQUIVO_MIME_TYPES.has(file.mimetype)
 
-  if (!ALLOWED_EXTENSIONS.has(extension) || !mimeAllowed) {
+  if (!ALLOWED_ARQUIVO_EXTENSIONS.has(extension) || !mimeAllowed) {
     const error = new Error(ErrorMessages.arquivoInvalidType)
     error.statusCode = 400
     callback(error, false)

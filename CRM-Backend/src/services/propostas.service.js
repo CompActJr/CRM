@@ -1,5 +1,7 @@
 import { ErrorMessages } from '../config/constants.js'
+import { deletePrivateFile } from '../lib/localStorage.js'
 import prisma from '../lib/prisma.js'
+import { TransactionOptions } from '../lib/transaction.js'
 import { parseValorEstimado } from '../utils/currency.js'
 import { parseDateInput } from '../utils/date.js'
 import {
@@ -9,6 +11,7 @@ import {
   propostaPdfInclude,
 } from '../utils/propostaMapper.js'
 import { buildPropostaPdfBuffer, buildPropostaPdfFilename } from '../utils/propostaPdf.js'
+
 
 const parseId = (value) => {
   const parsed = Number(value)
@@ -173,14 +176,30 @@ export const deleteProposta = async (idParam) => {
     throw error
   }
 
-  const existing = await prisma.proposta.findUnique({ where: { id } })
+  const existing = await prisma.proposta.findUnique({
+    where: { id },
+    include: {
+      arquivos: { select: { id: true, chaveStorage: true } },
+    },
+  })
   if (!existing) {
     const error = new Error(ErrorMessages.propostaNotFound)
     error.statusCode = 404
     throw error
   }
 
-  await prisma.proposta.delete({ where: { id } })
+  await prisma.$transaction(async (tx) => {
+    if (existing.arquivos.length > 0) {
+      await tx.arquivo.deleteMany({ where: { propostaId: id } })
+    }
+    await tx.proposta.delete({ where: { id } })
+  }, TransactionOptions)
+
+  if (existing.arquivos.length > 0) {
+    await Promise.all(
+      existing.arquivos.map((arquivo) => deletePrivateFile(arquivo.chaveStorage))
+    )
+  }
 }
 
 export const exportPropostaPdf = async (idParam) => {
