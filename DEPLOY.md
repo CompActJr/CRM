@@ -26,8 +26,8 @@ Documento de implantação completa do **CRM Compact.Jr** em servidor próprio (
 ## 2. Configuração inicial
 
 ```bash
-git clone https://github.com/PabloAntonioCorrea/CRM_Projeto-Integrador.git
-cd CRM_Projeto-Integrador
+git clone https://github.com/CompActJr/CRM.git
+cd CRM
 cp .env.example .env
 ```
 
