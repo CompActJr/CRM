@@ -2,8 +2,6 @@
 
 Sistema de CRM self-hosted para gestão comercial completa: leads, negócios, funil de vendas (kanban com drag-and-drop), histórico de etapas e responsáveis, tarefas, interações, propostas com múltiplos anexos, metas comerciais com integração ao Termômetro MEJ, resumo diário via Telegram e relatórios em PDF/Excel.
 
-## Demonstração
-
 ![Demonstração do CRM CompAct.Jr](./assets/demo.gif)
 
 ## Créditos e evolução do projeto
