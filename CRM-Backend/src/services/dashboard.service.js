@@ -69,7 +69,7 @@ export const getDashboardStats = async (query = {}) => {
   const etapasFechadasIds = await getEtapasPosVendaIds()
   const negocioEmAndamentoWhere = {
     ...negocioWhere,
-    motivoPerdaId: null,
+    perdida: false,
     ...(etapasFechadasIds.length > 0 ? { etapaFunilId: { notIn: etapasFechadasIds } } : {}),
   }
 
@@ -90,7 +90,7 @@ export const getDashboardStats = async (query = {}) => {
       ? prisma.negocio.findMany({
         where: {
           ...negocioWhere,
-          motivoPerdaId: null,
+          perdida: false,
           etapaFunilId: { in: etapasFechadasIds },
         },
         select: { valorEstimado: true },
@@ -105,7 +105,7 @@ export const getDashboardStats = async (query = {}) => {
     prisma.negocio.count({
       where: {
         ...negocioWhere,
-        motivoPerdaId: null,
+        perdida: false,
         etapaFunil: { nome: 'Negociação' },
       },
     }),

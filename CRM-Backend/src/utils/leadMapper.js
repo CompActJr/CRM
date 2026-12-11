@@ -92,7 +92,7 @@ export const mapLeadToResponse = (lead) => {
     etapa: lead.etapaFunil?.nome ?? null,
     etapaOrdem: lead.etapaFunil?.ordem ?? null,
     motivoPerdaId: lead.motivoPerdaId ?? null,
-    motivoPerda: lead.motivoPerda?.nome ?? null,
+    motivoPerda: lead.motivoPerda?.nome ?? lead.motivoPerdaNome ?? null,
   }
 }
 

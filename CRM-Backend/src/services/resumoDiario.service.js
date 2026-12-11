@@ -210,7 +210,7 @@ export const gerarResumoDiario = async (options = defaultOptions()) => {
         etapaFunil: { ordem: { lt: 4 } },
         negocios: {
           none: {
-            motivoPerdaId: null,
+            perdida: false,
             etapaFunil: { ordem: { gte: 4, lte: 6 } },
           },
         },
@@ -223,7 +223,7 @@ export const gerarResumoDiario = async (options = defaultOptions()) => {
       orderBy: { id: 'asc' },
     }),
     prisma.negocio.findMany({
-      where: { motivoPerdaId: null },
+      where: { perdida: false },
       include: {
         ...stageInclude,
         lead: { select: { nome: true } },

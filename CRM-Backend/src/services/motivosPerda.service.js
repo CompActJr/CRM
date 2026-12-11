@@ -87,7 +87,20 @@ export const updateMotivoPerda = async (idParam, body) => {
   const data = buildMotivoData(body)
 
   try {
-    const motivo = await prisma.motivoPerda.update({ where: { id }, data })
+    const motivo = await prisma.$transaction(async (tx) => {
+      const updated = await tx.motivoPerda.update({ where: { id }, data })
+      if (updated.nome !== existing.nome) {
+        await tx.negocio.updateMany({
+          where: { motivoPerdaId: id },
+          data: { motivoPerdaNome: updated.nome },
+        })
+        await tx.lead.updateMany({
+          where: { motivoPerdaId: id },
+          data: { motivoPerdaNome: updated.nome },
+        })
+      }
+      return updated
+    })
     return mapMotivoPerdaToResponse(motivo)
   } catch (error) {
     if (error.code === 'P2002') {
@@ -114,12 +127,22 @@ export const deleteMotivoPerda = async (idParam) => {
     throw error
   }
 
-  const inUse = await prisma.negocio.count({ where: { motivoPerdaId: id } })
-  if (inUse > 0) {
-    const error = new Error(ErrorMessages.motivoPerdaInUse)
-    error.statusCode = 400
-    throw error
-  }
-
-  await prisma.motivoPerda.delete({ where: { id } })
+  await prisma.$transaction(async (tx) => {
+    await tx.negocio.updateMany({
+      where: { motivoPerdaId: id },
+      data: {
+        perdida: true,
+        motivoPerdaNome: existing.nome,
+        motivoPerdaId: null,
+      },
+    })
+    await tx.lead.updateMany({
+      where: { motivoPerdaId: id },
+      data: {
+        motivoPerdaNome: existing.nome,
+        motivoPerdaId: null,
+      },
+    })
+    await tx.motivoPerda.delete({ where: { id } })
+  })
 }

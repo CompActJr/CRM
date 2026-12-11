@@ -81,9 +81,9 @@ export const mapNegocioToResponse = (negocio) => {
       ? ModalidadeProjetoLabels[negocio.modalidadeProjeto] ?? negocio.modalidadeProjeto
       : null,
     perfilLead: negocio.perfilLead ?? null,
-    motivoPerdaId: negocio.motivoPerdaId,
-    motivoPerda: negocio.motivoPerda?.nome ?? null,
-    perdida: Boolean(negocio.motivoPerdaId),
+    motivoPerdaId: negocio.motivoPerdaId ?? null,
+    motivoPerda: negocio.motivoPerda?.nome ?? negocio.motivoPerdaNome ?? null,
+    perdida: Boolean(negocio.perdida || negocio.motivoPerdaId),
     dataCriacao: formatDateBr(negocio.dataCriacao),
     responsaveis,
     responsaveisIds,

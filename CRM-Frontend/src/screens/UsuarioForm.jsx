@@ -52,6 +52,7 @@ function UsuarioForm({ setScreen, usuarioId }) {
   const currentUser = useSession()
   const [form, setForm] = useState(EmptyForm)
   const [cargos, setCargos] = useState([])
+  const [savedCargo, setSavedCargo] = useState('')
   const [showGerenciarCargos, setShowGerenciarCargos] = useState(false)
   const [loading, setLoading] = useState(true)
   const [saving, setSaving] = useState(false)
@@ -75,11 +76,13 @@ function UsuarioForm({ setScreen, usuarioId }) {
         await loadCargos()
 
         if (!usuarioId) {
+          setSavedCargo('')
           setForm({ ...EmptyForm })
           return
         }
 
         const usuario = await fetchUsuarioById(usuarioId)
+        setSavedCargo(usuario.cargo ?? '')
         setForm({
           nome: usuario.nome ?? '',
           email: usuario.email ?? '',
@@ -177,7 +180,9 @@ function UsuarioForm({ setScreen, usuarioId }) {
       setForm((current) => {
         if (!current.cargo) return current
         const stillValid = data.some((item) => item.nome === current.cargo)
-        return stillValid ? current : { ...current, cargo: '' }
+        if (stillValid) return current
+        if (isEditing && current.cargo === savedCargo) return current
+        return { ...current, cargo: '' }
       })
     } catch {
       setCargos([])

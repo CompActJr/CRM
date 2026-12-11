@@ -227,7 +227,7 @@ export const listNegociosFunil = async (query = {}) => {
   const semRetorno = query.semRetorno === 'true' || query.semRetorno === '1'
   const temperatura = query.temperatura
 
-  const where = { motivoPerdaId: null }
+  const where = { perdida: false }
 
   if (usuarioId) {
     where.responsaveis = {
@@ -282,7 +282,7 @@ export const listNegociosFunil = async (query = {}) => {
     ...(semRetorno ? { semRetornoContato: true } : {}),
     negocios: {
       none: {
-        motivoPerdaId: null,
+        perdida: false,
         etapaFunil: { ordem: { gte: 4, lte: 6 } },
       },
     },
@@ -489,7 +489,7 @@ export const updateNegocio = async (idParam, body) => {
       where: { id },
       data: {
         ...rest,
-        ...(etapaAlterada ? { motivoPerdaId: null } : {}),
+        ...(etapaAlterada ? { motivoPerdaId: null, motivoPerdaNome: null, perdida: false } : {}),
         responsaveis: {
           set: responsaveisIds.map((respId) => ({ id: respId })),
         },
@@ -602,7 +602,7 @@ export const marcarNegocioComoPerdida = async (idParam, body, usuarioIdHeader = 
     throw error
   }
 
-  if (existing.motivoPerdaId) {
+  if (existing.perdida || existing.motivoPerdaId) {
     const error = new Error(ErrorMessages.negocioJaPerdida)
     error.statusCode = 400
     throw error
@@ -657,6 +657,8 @@ export const marcarNegocioComoPerdida = async (idParam, body, usuarioIdHeader = 
       where: { id },
       data: {
         motivoPerdaId,
+        motivoPerdaNome: motivo.nome,
+        perdida: true,
         ...(valorAtualizado !== undefined ? { valorEstimado: valorAtualizado } : {}),
       },
       include: negocioInclude,
@@ -724,7 +726,7 @@ export const ganharNegocio = async (idParam, body = {}, usuarioIdHeader = null) 
     throw error
   }
 
-  if (existing.motivoPerdaId) {
+  if (existing.perdida || existing.motivoPerdaId) {
     const error = new Error(ErrorMessages.negocioJaPerdidaGanho)
     error.statusCode = 400
     throw error
@@ -781,6 +783,8 @@ export const ganharNegocio = async (idParam, body = {}, usuarioIdHeader = null) 
         perfilLead,
         etapaFunilId: etapaPosVenda.id,
         motivoPerdaId: null,
+        motivoPerdaNome: null,
+        perdida: false,
       },
       include: negocioInclude,
     })

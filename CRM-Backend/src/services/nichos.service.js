@@ -302,26 +302,38 @@ export const deleteNicho = async (idParam) => {
     throw error
   }
 
-  const inUse = await prisma.lead.count({ where: { nichoId: id } })
-  if (inUse > 0) {
-    const error = new Error(ErrorMessages.nichoInUse)
-    error.statusCode = 400
-    throw error
-  }
-
-  await prisma.nicho.delete({ where: { id } })
+  await prisma.$transaction(async (tx) => {
+    await tx.lead.updateMany({
+      where: { nichoId: id },
+      data: { nicho: existing.nome, nichoId: null },
+    })
+    await tx.nicho.delete({ where: { id } })
+  })
 }
 
-export const resolveActiveNichoForLead = async ({ nichoId, nicho }, existingNichoId = null) => {
+export const resolveActiveNichoForLead = async (
+  { nichoId, nicho },
+  existingNichoId = null,
+  existingNichoNome = null
+) => {
   const parsedId = parseNichoId(nichoId)
   if (parsedId) {
     const found = await prisma.nicho.findUnique({ where: { id: parsedId } })
-    if (!found || (!found.ativo && found.id !== existingNichoId)) {
-      const error = new Error(ErrorMessages.nichoNotFound)
-      error.statusCode = 400
-      throw error
+    if (found && (found.ativo || found.id === existingNichoId)) {
+      return found
     }
-    return found
+    if (
+      !found &&
+      !existingNichoId &&
+      existingNichoNome &&
+      nicho?.trim() &&
+      normalizeNichoText(nicho) === normalizeNichoText(existingNichoNome)
+    ) {
+      return { id: null, nome: existingNichoNome }
+    }
+    const error = new Error(ErrorMessages.nichoNotFound)
+    error.statusCode = 400
+    throw error
   }
 
   const nomeInput = nicho?.trim()
@@ -340,6 +352,9 @@ export const resolveActiveNichoForLead = async ({ nichoId, nicho }, existingNich
   })
 
   if (!match) {
+    if (existingNichoNome && normalizeNichoText(existingNichoNome) === normInput) {
+      return { id: null, nome: existingNichoNome }
+    }
     const error = new Error(ErrorMessages.nichoNotFound)
     error.statusCode = 400
     throw error

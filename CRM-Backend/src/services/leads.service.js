@@ -207,7 +207,8 @@ const buildLeadData = async (body, existing = null) => {
 
   const nichoRecord = await resolveActiveNichoForLead(
     { nichoId: body.nichoId, nicho: body.nicho },
-    existing?.nichoId ?? null
+    existing?.nichoId ?? null,
+    existing?.nicho ?? null
   )
 
   const googleMapsUrl = body.googleMapsUrl?.trim() || null
@@ -738,7 +739,7 @@ export const mudarEtapaLead = async (idParam, body, usuarioIdParam) => {
       etapaFunil: true,
       responsaveis: { select: { id: true } },
       negocios: {
-        where: { motivoPerdaId: null },
+        where: { perdida: false },
         include: { etapaFunil: true },
       },
     },
@@ -797,6 +798,7 @@ export const mudarEtapaLead = async (idParam, body, usuarioIdParam) => {
         data: {
           status: 'Inativo',
           motivoPerdaId,
+          motivoPerdaNome: motivo.nome,
         },
         include: leadIncludeUsuario,
       })
@@ -860,8 +862,8 @@ export const mudarEtapaLead = async (idParam, body, usuarioIdParam) => {
         etapaFunilId,
         ...plan.leadUpdate,
         ...(plan.diagnosticoPlan ? { diagnosticoContatosIds: [...new Set(finalDiagContatosIds)] } : {}),
-        ...(existing.status === 'Inativo' || existing.motivoPerdaId
-          ? { status: 'Ativo', motivoPerdaId: null }
+        ...(existing.status === 'Inativo' || existing.motivoPerdaId || existing.motivoPerdaNome
+          ? { status: 'Ativo', motivoPerdaId: null, motivoPerdaNome: null }
           : {}),
       },
       include: leadIncludeUsuario,

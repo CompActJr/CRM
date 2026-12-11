@@ -226,7 +226,7 @@ const buildLossAndDisqualificationStats = (
     const motivo = extractMotivoFromDescricao(
       registro.descricao,
       NEGOCIO_PERDIDO_INTERACAO_PREFIX,
-      registro.negocio?.motivoPerda?.nome
+      registro.negocio?.motivoPerda?.nome ?? registro.negocio?.motivoPerdaNome
     )
     const etapaInfo = resolveStageAtTimestamp(
       registro.negocio?.historicoEtapas ?? [],
@@ -247,7 +247,7 @@ const buildLossAndDisqualificationStats = (
     const motivo = extractMotivoFromDescricao(
       registro.descricao,
       LEAD_DESQUALIFICADO_INTERACAO_PREFIX,
-      registro.lead?.motivoPerda?.nome
+      registro.lead?.motivoPerda?.nome ?? registro.lead?.motivoPerdaNome
     )
     const etapaInfo = resolveStageAtTimestamp(
       registro.lead?.historicoEtapas ?? [],
@@ -364,12 +364,13 @@ const evaluateLeadConversionOutcomes = (lead, etapasPosVendaSet) => {
   const chegaramDiagnostico =
     Math.max(currentOrdem, maxStageFromHistory) >= 3 || viraramNegocio
   const fechado = negocios.some(
-    (negocio) => !negocio.motivoPerdaId && etapasPosVendaSet.has(negocio.etapaFunilId)
+    (negocio) => !negocio.perdida && !negocio.motivoPerdaId && etapasPosVendaSet.has(negocio.etapaFunilId)
   )
   const perdidoDesqualificado =
     lead.status === 'Inativo' ||
     lead.motivoPerdaId !== null ||
-    (!fechado && viraramNegocio && negocios.every((negocio) => negocio.motivoPerdaId !== null))
+    Boolean(lead.motivoPerdaNome) ||
+    (!fechado && viraramNegocio && negocios.every((negocio) => negocio.perdida || negocio.motivoPerdaId !== null))
 
   return {
     chegaramDiagnostico,
@@ -688,14 +689,14 @@ const buildCurrentLeadWhere = (filters) => ({
   ...buildLeadUsuarioWhere(filters.usuarioId),
   negocios: {
     none: {
-      motivoPerdaId: null,
+      perdida: false,
       etapaFunil: { ordem: { gte: 4, lte: 6 } },
     },
   },
 })
 
 const buildCurrentNegocioWhere = (filters) => ({
-  motivoPerdaId: null,
+  perdida: false,
   ...buildNegocioReportFilterWhere(filters),
 })
 
@@ -750,13 +751,14 @@ export const gerarRelatorio = async (query) => {
         origemMapeamento: true,
         status: true,
         motivoPerdaId: true,
+        motivoPerdaNome: true,
         etapaFunilId: true,
         etapaFunil: { select: { ordem: true } },
         historicoEtapas: {
           select: { etapaFunil: { select: { ordem: true } } },
         },
         negocios: {
-          select: { id: true, etapaFunilId: true, motivoPerdaId: true },
+          select: { id: true, etapaFunilId: true, perdida: true, motivoPerdaId: true },
         },
       },
     }),
@@ -789,6 +791,7 @@ export const gerarRelatorio = async (query) => {
         dataCadastro: true,
         status: true,
         motivoPerdaId: true,
+        motivoPerdaNome: true,
         formaContatoEntrada: true,
         canalMensagemEntrada: true,
         semRetornoContato: true,
@@ -807,7 +810,7 @@ export const gerarRelatorio = async (query) => {
           orderBy: { entradaEm: 'asc' },
         },
         negocios: {
-          select: { id: true, etapaFunilId: true, motivoPerdaId: true },
+          select: { id: true, etapaFunilId: true, perdida: true, motivoPerdaId: true },
         },
       },
     }),
@@ -821,7 +824,7 @@ export const gerarRelatorio = async (query) => {
     prisma.negocio.count({
       where: {
         ...negocioWhere,
-        motivoPerdaId: null,
+        perdida: false,
         ...(excludedEtapaIds.length > 0 ? { etapaFunilId: { notIn: excludedEtapaIds } } : {}),
       },
     }),
@@ -829,7 +832,7 @@ export const gerarRelatorio = async (query) => {
       ? prisma.negocio.count({
         where: {
           ...negocioWhere,
-          motivoPerdaId: null,
+          perdida: false,
           etapaFunilId: { in: excludedEtapaIds },
         },
       })
@@ -844,6 +847,7 @@ export const gerarRelatorio = async (query) => {
           select: {
             valorEstimado: true,
             etapaFunilId: true,
+            motivoPerdaNome: true,
             motivoPerda: { select: { nome: true } },
             historicoEtapas: {
               select: { etapaFunilId: true, entradaEm: true, saidaEm: true },
@@ -863,6 +867,7 @@ export const gerarRelatorio = async (query) => {
         lead: {
           select: {
             etapaFunilId: true,
+            motivoPerdaNome: true,
             motivoPerda: { select: { nome: true } },
             historicoEtapas: {
               select: { etapaFunilId: true, entradaEm: true, saidaEm: true },

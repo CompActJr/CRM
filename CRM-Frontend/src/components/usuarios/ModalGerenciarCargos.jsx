@@ -83,7 +83,7 @@ function ModalGerenciarCargos({ onClose, onUpdated }) {
         </div>
         <p className="modalHint">
           Cadastre os cargos disponíveis. Somente cargos <strong>ativos</strong> aparecem no
-          dropdown ao criar ou editar usuários.
+          dropdown ao criar ou editar usuários; excluir um cargo remove-o apenas da lista de seleção.
         </p>
 
         <form className="motivoInlineForm" onSubmit={handleCreate}>

@@ -114,13 +114,6 @@ export const deleteCargo = async (idParam) => {
     throw error
   }
 
-  const inUse = await prisma.usuario.count({ where: { cargo: existing.nome } })
-  if (inUse > 0) {
-    const error = new Error(ErrorMessages.cargoInUse)
-    error.statusCode = 400
-    throw error
-  }
-
   await prisma.cargo.delete({ where: { id } })
 }
 

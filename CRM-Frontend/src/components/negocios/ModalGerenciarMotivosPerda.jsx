@@ -88,7 +88,7 @@ function ModalGerenciarMotivosPerda({ onClose, onUpdated }) {
         </div>
         <p className="modalHint">
           Cadastre os motivos padronizados. Somente motivos <strong>ativos</strong> aparecem no
-          dropdown ao marcar o negócio como perdido.
+          dropdown ao marcar o negócio como perdido; excluir um motivo remove-o apenas da lista de seleção.
         </p>
 
         <form className="motivoInlineForm" onSubmit={handleCreate}>

@@ -188,6 +188,7 @@ model Lead {
   usuarioId                     Int                        @map("usuario_id")
   etapaFunilId                  Int                        @map("etapa_funil_id")
   motivoPerdaId                 Int?                       @map("motivo_perda_id")
+  motivoPerdaNome               String?                    @map("motivo_perda_nome") @db.VarChar(120)
   createdAt                     DateTime                   @default(now()) @map("created_at")
   updatedAt                     DateTime                   @updatedAt @map("updated_at")
   usuario                       Usuario                    @relation("LeadCriador", fields: [usuarioId], references: [id])
@@ -269,7 +270,9 @@ model Negocio {
   escopoProjeto         String?                       @map("escopo_projeto") @db.Text
   modalidadeProjeto     ModalidadeProjeto?            @map("modalidade_projeto")
   perfilLead            String?                       @map("perfil_lead") @db.Text
+  perdida               Boolean                       @default(false)
   motivoPerdaId         Int?                          @map("motivo_perda_id")
+  motivoPerdaNome       String?                       @map("motivo_perda_nome") @db.VarChar(120)
   dataCriacao           DateTime                      @default(now()) @map("data_criacao")
   leadId                Int                           @map("lead_id")
   etapaFunilId          Int                           @map("etapa_funil_id")
@@ -289,6 +292,7 @@ model Negocio {
   @@index([leadId])
   @@index([etapaFunilId])
   @@index([motivoPerdaId])
+  @@index([perdida])
   @@map("negocio")
 }
 

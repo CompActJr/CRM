@@ -16,8 +16,10 @@ function ModalGerenciarNichos({ onClose, onUpdated }) {
     try {
       const data = await fetchNichos()
       setNichos(data)
+      return data
     } catch (requestError) {
       setError(requestError.message)
+      return null
     } finally {
       setLoading(false)
     }
@@ -28,8 +30,8 @@ function ModalGerenciarNichos({ onClose, onUpdated }) {
   }, [loadNichos])
 
   const notifyUpdate = async () => {
-    await loadNichos()
-    onUpdated?.()
+    const data = await loadNichos()
+    onUpdated?.(data)
   }
 
   const handleCreate = async (event) => {
@@ -94,6 +96,7 @@ function ModalGerenciarNichos({ onClose, onUpdated }) {
         <p className="modalHint">
           Somente administradores podem cadastrar novos nichos. O sistema bloqueia variantes
           semelhantes (ex.: &ldquo;Escritório de Advocacia&rdquo; quando já existe &ldquo;Advocacia&rdquo;).
+          Excluir um nicho remove-o da lista de seleção, mantendo o registro nos leads existentes.
         </p>
 
         <form className="nichoCreateForm" onSubmit={handleCreate}>

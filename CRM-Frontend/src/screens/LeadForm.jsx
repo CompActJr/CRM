@@ -82,12 +82,15 @@ const toInputDate = (brDate) => {
 const buildCidadeEstadoKey = (cidade, estado) =>
   cidade && estado ? `${cidade}|${estado}` : ''
 
+const LEGACY_NICHO_VALUE = '__LEGACY_NICHO__'
+
 function LeadForm({ setScreen, leadId, onViewLead }) {
   const currentUser = useSession()
   const isAdmin = isAdministrador(currentUser)
   const [form, setForm] = useState(EmptyForm)
   const [usuarios, setUsuarios] = useState([])
   const [nichos, setNichos] = useState([])
+  const [savedNicho, setSavedNicho] = useState({ id: '', nome: '' })
   const [municipios, setMunicipios] = useState([])
   const [showGerenciarNichos, setShowGerenciarNichos] = useState(false)
   const [parsingMaps, setParsingMaps] = useState(false)
@@ -97,14 +100,38 @@ function LeadForm({ setScreen, leadId, onViewLead }) {
   const [error, setError] = useState('')
   const isEditing = Boolean(leadId)
 
-  const loadNichos = useCallback(async () => {
+  const handleNichosUpdated = useCallback(async (allNichos) => {
     try {
-      const data = await fetchNichos(true)
-      setNichos(data)
+      const catalog = Array.isArray(allNichos) ? allNichos : await fetchNichos()
+      const active = catalog.filter((item) => item.ativo)
+      setNichos(active)
+      setForm((current) => {
+        if (!current.nichoId && !current.nicho) return current
+        if (current.nichoId) {
+          const activeMatch = active.find((item) => String(item.id) === String(current.nichoId))
+          if (activeMatch) {
+            return { ...current, nicho: activeMatch.nome }
+          }
+          const existsInCatalog = catalog.some((item) => String(item.id) === String(current.nichoId))
+          if (isEditing && String(current.nichoId) === savedNicho.id) {
+            return existsInCatalog
+              ? current
+              : { ...current, nichoId: '', nicho: savedNicho.nome || current.nicho }
+          }
+          return { ...current, nichoId: '', nicho: '' }
+        }
+        const exactMatch = active.find(
+          (item) => item.nome.trim().toLowerCase() === current.nicho.trim().toLowerCase()
+        )
+        if (exactMatch) {
+          return { ...current, nichoId: String(exactMatch.id), nicho: exactMatch.nome }
+        }
+        return current
+      })
     } catch {
       setNichos([])
     }
-  }, [])
+  }, [isEditing, savedNicho])
 
   const handleNavigateToView = (tab = 'negocios', action = null) => {
     if (onViewLead && leadId) {
@@ -129,6 +156,7 @@ function LeadForm({ setScreen, leadId, onViewLead }) {
 
         if (!leadId) {
           const initialUserIds = currentUser?.id ? [Number(currentUser.id)] : []
+          setSavedNicho({ id: '', nome: '' })
           setForm({
             ...EmptyForm,
             dataCadastro: new Date().toISOString().slice(0, 10),
@@ -140,6 +168,10 @@ function LeadForm({ setScreen, leadId, onViewLead }) {
         }
 
         const lead = await fetchLeadById(leadId)
+        setSavedNicho({
+          id: lead.nichoId ? String(lead.nichoId) : '',
+          nome: lead.nicho ?? '',
+        })
         const initialResponsaveis =
           lead.responsaveisIds && lead.responsaveisIds.length > 0
             ? lead.responsaveisIds.map(Number)
@@ -376,6 +408,13 @@ function LeadForm({ setScreen, leadId, onViewLead }) {
         subtitle: 'Nicho atual (inativo)',
         searchText: form.nicho,
       })
+    } else if (!form.nichoId && form.nicho) {
+      base.unshift({
+        value: LEGACY_NICHO_VALUE,
+        label: form.nicho,
+        subtitle: 'Nicho atual (excluído do catálogo)',
+        searchText: form.nicho,
+      })
     }
     return base
   }, [nichos, form.nichoId, form.nicho])
@@ -564,8 +603,16 @@ function LeadForm({ setScreen, leadId, onViewLead }) {
                 placeholder="Selecione o nicho"
                 searchPlaceholder="Digite para buscar nicho ou sinônimo..."
                 options={nichoOptions}
-                value={form.nichoId}
+                value={form.nichoId || (form.nicho ? LEGACY_NICHO_VALUE : '')}
                 onChange={(val) => {
+                  if (val === LEGACY_NICHO_VALUE) {
+                    setForm((current) => ({
+                      ...current,
+                      nichoId: '',
+                      nicho: savedNicho.nome || current.nicho,
+                    }))
+                    return
+                  }
                   const selected = nichos.find((item) => String(item.id) === String(val))
                   setForm((current) => ({
                     ...current,
@@ -905,7 +952,7 @@ function LeadForm({ setScreen, leadId, onViewLead }) {
       {showGerenciarNichos && isAdmin && (
         <ModalGerenciarNichos
           onClose={() => setShowGerenciarNichos(false)}
-          onUpdated={loadNichos}
+          onUpdated={handleNichosUpdated}
         />
       )}
     </>
