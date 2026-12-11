@@ -17,6 +17,73 @@ const CargosDefault = [
   'Vendedor',
 ]
 
+const normalizeNichoKey = (value = '') =>
+  String(value)
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9\s]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+async function syncLegadoNichosEContatos() {
+  const leads = await prisma.lead.findMany({
+    select: {
+      id: true,
+      nome: true,
+      email: true,
+      telefone: true,
+      nicho: true,
+      nichoId: true,
+      _count: { select: { contatos: true } },
+    },
+  })
+
+  for (const lead of leads) {
+    if (!lead.nichoId && lead.nicho && lead.nicho.trim()) {
+      const nomeLimpo = lead.nicho.trim()
+      const nomeNormalizado = normalizeNichoKey(nomeLimpo)
+      if (nomeNormalizado) {
+        const nicho = await prisma.nicho.upsert({
+          where: { nomeNormalizado },
+          update: {},
+          create: {
+            nome: nomeLimpo,
+            nomeNormalizado,
+            ativo: true,
+          },
+        })
+        await prisma.lead.update({
+          where: { id: lead.id },
+          data: { nichoId: nicho.id, nicho: nicho.nome },
+        })
+      }
+    }
+
+    if (lead._count.contatos === 0 && lead.nome?.trim()) {
+      await prisma.leadContato.create({
+        data: {
+          leadId: lead.id,
+          nome: lead.nome.trim(),
+          email: lead.email?.trim() || null,
+          principal: true,
+          ...(lead.telefone?.trim()
+            ? {
+                canais: {
+                  create: {
+                    tipo: 'WhatsApp',
+                    valor: lead.telefone.trim(),
+                    principal: true,
+                  },
+                },
+              }
+            : {}),
+        },
+      })
+    }
+  }
+}
+
 async function main() {
   // Sincroniza/Upsert das etapas do funil com segurança
   for (const etapa of EtapasFunil) {
@@ -37,6 +104,8 @@ async function main() {
       await prisma.etapaFunil.create({ data: etapa })
     }
   }
+
+  await syncLegadoNichosEContatos()
 
   const usuarioCount = await prisma.usuario.count()
   if (usuarioCount > 0) {

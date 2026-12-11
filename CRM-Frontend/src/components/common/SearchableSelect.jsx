@@ -61,6 +61,7 @@ function SearchableSelect({
   error = '',
   compact = false,
   className = '',
+  maxVisibleOptions = null,
 }) {
   const [isOpen, setIsOpen] = useState(false)
   const [searchTerm, setSearchTerm] = useState('')
@@ -95,17 +96,32 @@ function SearchableSelect({
 
   const filteredOptions = useMemo(() => {
     if (!normalizedSearch) return options
-    return options.filter((option) => {
-      const labelMatch = normalizeSearchText(option.label).includes(normalizedSearch)
-      const subMatch = normalizeSearchText(option.subtitle).includes(normalizedSearch)
-      return labelMatch || subMatch
-    })
+    const matches = []
+    for (const option of options) {
+      const labelNorm = normalizeSearchText(option.label)
+      const subNorm = normalizeSearchText(option.subtitle)
+      const searchNorm = normalizeSearchText(option.searchText)
+      const labelIdx = labelNorm.indexOf(normalizedSearch)
+      if (labelIdx >= 0 || subNorm.includes(normalizedSearch) || searchNorm.includes(normalizedSearch)) {
+        const rank = labelIdx === 0 ? 0 : labelIdx > 0 ? 1 : 2
+        matches.push({ option, rank })
+      }
+    }
+    matches.sort((a, b) => a.rank - b.rank)
+    return matches.map((item) => item.option)
   }, [options, normalizedSearch])
+
+  const visibleOptions = useMemo(() => {
+    if (!maxVisibleOptions || filteredOptions.length <= maxVisibleOptions) {
+      return filteredOptions
+    }
+    return filteredOptions.slice(0, maxVisibleOptions)
+  }, [filteredOptions, maxVisibleOptions])
 
   useEffect(() => {
     if (!isOpen) return
-    setHighlightedIndex(filteredOptions.length > 0 ? 0 : -1)
-  }, [isOpen, normalizedSearch, filteredOptions.length])
+    setHighlightedIndex(visibleOptions.length > 0 ? 0 : -1)
+  }, [isOpen, normalizedSearch, visibleOptions.length])
 
   useEffect(() => {
     if (highlightedIndex >= 0 && optionRefs.current[highlightedIndex]) {
@@ -163,16 +179,16 @@ function SearchableSelect({
       setIsOpen(false)
     } else if (e.key === 'ArrowDown') {
       e.preventDefault()
-      if (filteredOptions.length === 0) return
-      setHighlightedIndex((prev) => (prev + 1) % filteredOptions.length)
+      if (visibleOptions.length === 0) return
+      setHighlightedIndex((prev) => (prev + 1) % visibleOptions.length)
     } else if (e.key === 'ArrowUp') {
       e.preventDefault()
-      if (filteredOptions.length === 0) return
-      setHighlightedIndex((prev) => (prev <= 0 ? filteredOptions.length - 1 : prev - 1))
+      if (visibleOptions.length === 0) return
+      setHighlightedIndex((prev) => (prev <= 0 ? visibleOptions.length - 1 : prev - 1))
     } else if (e.key === 'Enter') {
       e.preventDefault()
       const targetOption =
-        highlightedIndex >= 0 ? filteredOptions[highlightedIndex] : filteredOptions[0]
+        highlightedIndex >= 0 ? visibleOptions[highlightedIndex] : visibleOptions[0]
       if (targetOption) {
         handleSelectOption(targetOption.value)
       }
@@ -298,43 +314,50 @@ function SearchableSelect({
           </div>
 
           <div className="searchableSelectList" role="listbox">
-            {filteredOptions.length === 0 ? (
+            {visibleOptions.length === 0 ? (
               <div className="searchableSelectNoResults">
                 Nenhum resultado encontrado
               </div>
             ) : (
-              filteredOptions.map((opt, index) => {
-                const isSelected = selectedValues.includes(String(opt.value))
-                const isHighlighted = index === highlightedIndex
-                return (
-                  <div
-                    key={opt.value}
-                    ref={(el) => {
-                      optionRefs.current[index] = el
-                    }}
-                    role="option"
-                    aria-selected={isSelected}
-                    onMouseEnter={() => setHighlightedIndex(index)}
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      handleSelectOption(opt.value)
-                    }}
-                    className={`searchableSelectOption${isSelected ? ' selected' : ''}${
-                      isHighlighted ? ' highlighted' : ''
-                    }`}
-                  >
-                    <div className="optionTextCol">
-                      <span className="optionLabel">{opt.label}</span>
-                      {opt.subtitle && (
-                        <span className="optionSubtitle">{opt.subtitle}</span>
+              <>
+                {visibleOptions.map((opt, index) => {
+                  const isSelected = selectedValues.includes(String(opt.value))
+                  const isHighlighted = index === highlightedIndex
+                  return (
+                    <div
+                      key={opt.value}
+                      ref={(el) => {
+                        optionRefs.current[index] = el
+                      }}
+                      role="option"
+                      aria-selected={isSelected}
+                      onMouseEnter={() => setHighlightedIndex(index)}
+                      onClick={(e) => {
+                        e.stopPropagation()
+                        handleSelectOption(opt.value)
+                      }}
+                      className={`searchableSelectOption${isSelected ? ' selected' : ''}${
+                        isHighlighted ? ' highlighted' : ''
+                      }`}
+                    >
+                      <div className="optionTextCol">
+                        <span className="optionLabel">{opt.label}</span>
+                        {opt.subtitle && (
+                          <span className="optionSubtitle">{opt.subtitle}</span>
+                        )}
+                      </div>
+                      {isSelected && (
+                        <Check size={16} className="optionCheckIcon" />
                       )}
                     </div>
-                    {isSelected && (
-                      <Check size={16} className="optionCheckIcon" />
-                    )}
+                  )
+                })}
+                {filteredOptions.length > visibleOptions.length && (
+                  <div className="searchableSelectNoResults">
+                    Mostrando {visibleOptions.length} de {filteredOptions.length} resultados — digite para refinar
                   </div>
-                )
-              })
+                )}
+              </>
             )}
           </div>
         </div>

@@ -94,7 +94,7 @@ function ModalMarcarPerdida({ negocio, currentUser, onClose, onSuccess }) {
           </p>
           <form onSubmit={handleSubmit}>
             <label className="inputGroup fullLine">
-              <span>Motivo de perda</span>
+              <span>Motivo de perda *</span>
               {loading ? (
                 <p className="tableMessage">Carregando motivos...</p>
               ) : (

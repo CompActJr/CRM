@@ -89,7 +89,11 @@ export const buildPropostaPdfBuffer = (proposta) => {
     drawField(doc, 'Empresa', lead?.empresa)
     drawField(doc, 'E-mail', lead?.email)
     drawField(doc, 'Telefone', lead?.telefone)
-    drawField(doc, 'Cidade', lead?.cidade)
+    drawField(
+      doc,
+      'Cidade / UF',
+      lead?.cidade && lead?.estado ? `${lead.cidade} - ${lead.estado}` : lead?.cidade
+    )
 
     doc.moveDown(2)
     doc

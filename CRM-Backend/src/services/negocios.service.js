@@ -6,11 +6,16 @@ import {
 import prisma from '../lib/prisma.js'
 import { TransactionOptions } from '../lib/transaction.js'
 import { formatCurrencyBr, parseValorEstimado } from '../utils/currency.js'
-import { mapLeadToResponse } from '../utils/leadMapper.js'
-import { mapNegocioToResponse, negocioInclude } from '../utils/negocioMapper.js'
+import { mapLeadToResponse, leadIncludeUsuario } from '../utils/leadMapper.js'
+import {
+  mapNegocioDetailToResponse,
+  mapNegocioToResponse,
+  negocioDetailInclude,
+  negocioInclude,
+  ModalidadeProjetoLabels,
+} from '../utils/negocioMapper.js'
 import { buildLeadUsuarioWhere, parseUsuarioIdFilter } from '../utils/usuarioFilter.js'
 import {
-  calcularTempoMedioPorEtapa,
   registrarEntradaEtapa,
   registrarMudancaEtapa,
   registrarSaidaEtapa,
@@ -26,9 +31,11 @@ import {
   collectNegocioPendingDates,
   sortByPendingTasks,
 } from '../utils/tarefaResumo.js'
-import { formatDateBr } from '../utils/date.js'
-import {normalizeString} from "../utils/stringNormalize.js";
-import {parseTemperaturaRange} from "../utils/temperatura.js";
+import { formatDateBr, parseDateInput } from '../utils/date.js'
+import { normalizeString } from '../utils/stringNormalize.js'
+import { parseTemperaturaRange } from '../utils/temperatura.js'
+
+const VALID_MODALIDADES = new Set(['Presencial', 'Online', 'Hibrido'])
 
 const parseNegocioId = (id) => {
   const parsed = Number(id)
@@ -51,7 +58,28 @@ const parseRelationIds = (value) => {
   return [...new Set(parsed)]
 }
 
-const buildNegocioData = async (body) => {
+const parseModalidadeProjeto = (value) => {
+  if (!value) return null
+  const normalized = String(value).trim()
+  if (normalized === 'Híbrido' || normalized === 'hibrido') return 'Hibrido'
+  if (normalized === 'presencial') return 'Presencial'
+  if (normalized === 'online') return 'Online'
+  return VALID_MODALIDADES.has(normalized) ? normalized : null
+}
+
+const parseOptionalPossivelDataInicio = (value) => {
+  if (value === undefined) return undefined
+  if (value === null || value === '') return null
+  const parsed = parseDateInput(String(value).slice(0, 10))
+  if (!parsed) {
+    const error = new Error('Possível data de início inválida')
+    error.statusCode = 400
+    throw error
+  }
+  return parsed
+}
+
+const buildNegocioData = async (body, { isCreate = false } = {}) => {
   const titulo = body.titulo?.trim()
   if (!titulo) {
     const error = new Error(ErrorMessages.tituloRequired)
@@ -94,7 +122,7 @@ const buildNegocioData = async (body) => {
 
   const [usuariosCount, lead, etapa] = await Promise.all([
     prisma.usuario.count({ where: { id: { in: responsaveisIds } } }),
-    prisma.lead.findUnique({ where: { id: leadId } }),
+    prisma.lead.findUnique({ where: { id: leadId }, include: { etapaFunil: true } }),
     prisma.etapaFunil.findUnique({ where: { id: etapaFunilId } }),
   ])
 
@@ -123,16 +151,32 @@ const buildNegocioData = async (body) => {
     error.statusCode = 400
     throw error
   }
+  if (isCreate && (lead.etapaFunil?.ordem ?? 1) < 3) {
+    const error = new Error(ErrorMessages.negocioApenasDiagnosticoParaProposta)
+    error.statusCode = 400
+    throw error
+  }
 
-  const data = {
+  const possivelDataInicio = parseOptionalPossivelDataInicio(body.possivelDataInicio)
+  const faixaInvestimento =
+    body.faixaInvestimento === undefined
+      ? undefined
+      : body.faixaInvestimento?.trim() || null
+  const comentariosNegociacao =
+    body.comentariosNegociacao === undefined
+      ? undefined
+      : body.comentariosNegociacao?.trim() || null
+
+  return {
     titulo,
     valorEstimado,
     leadId,
     etapaFunilId,
     responsaveisIds,
+    ...(possivelDataInicio !== undefined ? { possivelDataInicio } : {}),
+    ...(faixaInvestimento !== undefined ? { faixaInvestimento } : {}),
+    ...(comentariosNegociacao !== undefined ? { comentariosNegociacao } : {}),
   }
-
-  return data
 }
 
 const negocioListInclude = {
@@ -173,12 +217,14 @@ export const listNegocios = async (query = {}) => {
   )
 }
 
-
 export const listNegociosFunil = async (query = {}) => {
   const usuarioId = parseUsuarioIdFilter(query)
   const nome = normalizeString(query.nome)
   const cnpj = normalizeString(query.cnpj)
   const empresa = normalizeString(query.empresa)
+  const nicho = normalizeString(query.nicho)
+  const nichoId = query.nichoId ? Number(query.nichoId) : null
+  const semRetorno = query.semRetorno === 'true' || query.semRetorno === '1'
   const temperatura = query.temperatura
 
   const where = { motivoPerdaId: null }
@@ -189,28 +235,28 @@ export const listNegociosFunil = async (query = {}) => {
     }
   }
 
-  if (nome || cnpj || empresa) {
+  if (nome || cnpj || empresa || nicho || nichoId || semRetorno) {
     where.lead = {}
 
     if (nome) {
-      where.lead.nome = {
-        contains: nome,
-        mode: 'insensitive',
-      }
+      where.lead.OR = [
+        { nome: { contains: nome, mode: 'insensitive' } },
+        { contatos: { some: { nome: { contains: nome, mode: 'insensitive' } } } },
+      ]
     }
-
     if (cnpj) {
-      where.lead.cnpj = {
-        contains: cnpj,
-        mode: 'insensitive',
-      }
+      where.lead.cnpj = { contains: cnpj, mode: 'insensitive' }
     }
-
     if (empresa) {
-      where.lead.empresa = {
-        contains: empresa,
-        mode: 'insensitive',
-      }
+      where.lead.empresa = { contains: empresa, mode: 'insensitive' }
+    }
+    if (Number.isInteger(nichoId) && nichoId > 0) {
+      where.lead.nichoId = nichoId
+    } else if (nicho) {
+      where.lead.nicho = { contains: nicho, mode: 'insensitive' }
+    }
+    if (semRetorno) {
+      where.lead.semRetornoContato = true
     }
   }
 
@@ -218,9 +264,22 @@ export const listNegociosFunil = async (query = {}) => {
     status: 'Ativo',
     etapaFunil: { ordem: { lt: 4 } },
     ...buildLeadUsuarioWhere(usuarioId),
-    ...(nome ? { nome: { contains: nome, mode: 'insensitive' } } : {}),
+    ...(nome
+      ? {
+          OR: [
+            { nome: { contains: nome, mode: 'insensitive' } },
+            { contatos: { some: { nome: { contains: nome, mode: 'insensitive' } } } },
+          ],
+        }
+      : {}),
     ...(cnpj ? { cnpj: { contains: cnpj, mode: 'insensitive' } } : {}),
     ...(empresa ? { empresa: { contains: empresa, mode: 'insensitive' } } : {}),
+    ...(Number.isInteger(nichoId) && nichoId > 0
+      ? { nichoId }
+      : nicho
+        ? { nicho: { contains: nicho, mode: 'insensitive' } }
+        : {}),
+    ...(semRetorno ? { semRetornoContato: true } : {}),
     negocios: {
       none: {
         motivoPerdaId: null,
@@ -250,16 +309,10 @@ export const listNegociosFunil = async (query = {}) => {
     prisma.lead.findMany({
       where: leadsWhere,
       include: {
-        usuario: { select: { id: true, nome: true, avatarUrl: true } },
-        responsaveis: { select: { id: true, nome: true, avatarUrl: true } },
+        ...leadIncludeUsuario,
         tarefas: {
           where: { status: 'Pendente' },
           select: { id: true, dataPrazo: true },
-        },
-        historicoEtapas: {
-          where: { saidaEm: null },
-          orderBy: { entradaEm: 'desc' },
-          take: 1,
         },
       },
       orderBy: { createdAt: 'desc' },
@@ -278,6 +331,7 @@ export const listNegociosFunil = async (query = {}) => {
     const leadBase = mapLeadToResponse(lead)
 
     return {
+      ...leadBase,
       id: `lead_${lead.id}`,
       cardId: `lead_${lead.id}`,
       leadId: lead.id,
@@ -285,13 +339,7 @@ export const listNegociosFunil = async (query = {}) => {
       tipoCard: 'lead',
       titulo: lead.empresa || lead.nome,
       lead: lead.nome,
-      empresa: lead.empresa,
-      cidade: lead.cidade,
       responsavel: leadBase.responsavel ?? 'Sem responsável',
-      responsaveis: leadBase.responsaveis,
-      responsaveisIds: leadBase.responsaveisIds,
-      usuarioId: leadBase.usuarioId,
-      etapaFunilId: lead.etapaFunilId,
       valor: null,
       valorEstimado: 0,
       diasNaEtapa: Math.max(0, diasNaEtapa),
@@ -335,7 +383,6 @@ export const listNegociosFunil = async (query = {}) => {
   return { funil }
 }
 
-
 export const getNegocioById = async (idParam) => {
   const id = parseNegocioId(idParam)
   if (!id) {
@@ -346,7 +393,7 @@ export const getNegocioById = async (idParam) => {
 
   const negocio = await prisma.negocio.findUnique({
     where: { id },
-    include: negocioInclude,
+    include: negocioDetailInclude,
   })
 
   if (!negocio) {
@@ -355,11 +402,11 @@ export const getNegocioById = async (idParam) => {
     throw error
   }
 
-  return mapNegocioToResponse(negocio)
+  return mapNegocioDetailToResponse(negocio)
 }
 
 export const createNegocio = async (body) => {
-  const { responsaveisIds, ...rest } = await buildNegocioData(body)
+  const { responsaveisIds, ...rest } = await buildNegocioData(body, { isCreate: true })
 
   const negocio = await prisma.$transaction(async (tx) => {
     const created = await tx.negocio.create({
@@ -369,12 +416,11 @@ export const createNegocio = async (body) => {
           connect: responsaveisIds.map((id) => ({ id })),
         },
       },
-      include: negocioInclude,
     })
+
     await registrarEntradaEtapa(tx, created.id, created.etapaFunilId, created.dataCriacao)
     await registrarResponsaveisNegocio(tx, created.id, responsaveisIds, created.dataCriacao)
 
-    // Atualiza o lead para a etapa do negócio (promovido a negócio)
     const etapaAbertaLead = await tx.leadEtapaHistorico.findFirst({
       where: { leadId: rest.leadId, saidaEm: null },
       orderBy: { entradaEm: 'desc' },
@@ -387,10 +433,18 @@ export const createNegocio = async (body) => {
     }
     await tx.lead.update({
       where: { id: rest.leadId },
-      data: { etapaFunilId: created.etapaFunilId },
+      data: {
+        etapaFunilId: created.etapaFunilId,
+        semRetornoContato: false,
+        semRetornoMarcadoEm: null,
+        semRetornoPorId: null,
+      },
     })
 
-    return created
+    return tx.negocio.findUnique({
+      where: { id: created.id },
+      include: negocioInclude,
+    })
   }, TransactionOptions)
 
   return mapNegocioToResponse(negocio)
@@ -411,7 +465,7 @@ export const updateNegocio = async (idParam, body) => {
     throw error
   }
 
-  const { responsaveisIds, ...rest } = await buildNegocioData(body)
+  const { responsaveisIds, ...rest } = await buildNegocioData(body, { isCreate: false })
   const etapaAlterada = rest.etapaFunilId !== existing.etapaFunilId
 
   const negocio = await prisma.$transaction(async (tx) => {
@@ -437,7 +491,7 @@ export const updateNegocio = async (idParam, body) => {
         ...rest,
         ...(etapaAlterada ? { motivoPerdaId: null } : {}),
         responsaveis: {
-          set: responsaveisIds.map((id) => ({ id })),
+          set: responsaveisIds.map((respId) => ({ id: respId })),
         },
       },
       include: negocioInclude,
@@ -635,12 +689,23 @@ export const ganharNegocio = async (idParam, body = {}, usuarioIdHeader = null) 
     throw error
   }
 
-  const valorInput = body.valorEstimado ?? body.valorProjeto
-  const valorProjeto = parseValorEstimado(valorInput)
-  if (valorProjeto === null || !Number.isFinite(valorProjeto) || valorProjeto <= 0) {
+  const valorInput = body.valorAcordado ?? body.valorEstimado ?? body.valorProjeto
+  const valorAcordado = parseValorEstimado(valorInput)
+  if (valorAcordado === null || !Number.isFinite(valorAcordado) || valorAcordado <= 0) {
     const error = new Error(
-      valorProjeto === null ? ErrorMessages.invalidValorEstimado : ErrorMessages.valorProjetoRequired
+      valorAcordado === null ? ErrorMessages.invalidValorEstimado : ErrorMessages.valorProjetoRequired
     )
+    error.statusCode = 400
+    throw error
+  }
+
+  const macroarea = String(body.macroarea ?? '').trim()
+  const escopoProjeto = String(body.escopoProjeto ?? '').trim()
+  const modalidadeProjeto = parseModalidadeProjeto(body.modalidadeProjeto)
+  const perfilLead = body.perfilLead?.trim() || null
+
+  if (!macroarea || !escopoProjeto || !modalidadeProjeto) {
+    const error = new Error(ErrorMessages.posVendaCamposRequired)
     error.statusCode = 400
     throw error
   }
@@ -665,11 +730,15 @@ export const ganharNegocio = async (idParam, body = {}, usuarioIdHeader = null) 
     throw error
   }
 
-  const emProposta =
-    existing.etapaFunil?.ordem === 4 ||
-    existing.etapaFunil?.nome?.toLowerCase().includes('proposta')
-  if (!emProposta) {
-    const error = new Error(ErrorMessages.negocioNaoEstaEmProposta)
+  if (isEtapaPosVenda(existing.etapaFunil)) {
+    const error = new Error('Este negócio já está na etapa de Pós Venda.')
+    error.statusCode = 400
+    throw error
+  }
+
+  const ordemAtual = existing.etapaFunil?.ordem ?? 0
+  if (ordemAtual < 4 || ordemAtual > 5) {
+    const error = new Error('O fechamento para Pós Venda só pode ser realizado a partir de Proposta ou Negociação.')
     error.statusCode = 400
     throw error
   }
@@ -704,7 +773,12 @@ export const ganharNegocio = async (idParam, body = {}, usuarioIdHeader = null) 
     const updated = await tx.negocio.update({
       where: { id },
       data: {
-        valorEstimado: valorProjeto,
+        valorEstimado: valorAcordado,
+        valorAcordado,
+        macroarea,
+        escopoProjeto,
+        modalidadeProjeto,
+        perfilLead,
         etapaFunilId: etapaPosVenda.id,
         motivoPerdaId: null,
       },
@@ -717,10 +791,11 @@ export const ganharNegocio = async (idParam, body = {}, usuarioIdHeader = null) 
     })
 
     if (usuarioId) {
+      const modalidadeLabel = ModalidadeProjetoLabels[modalidadeProjeto] ?? modalidadeProjeto
       await tx.interacao.create({
         data: {
           tipo: 'Registro',
-          descricao: `Conversão antecipada: negócio ganho na etapa de Proposta e movido para "${etapaPosVenda.nome}". Valor do projeto: ${formatCurrencyBr(valorProjeto)}.`,
+          descricao: `Negócio ganho (${existing.etapaFunil?.nome || 'Funil'} → "${etapaPosVenda.nome}"). Valor acordado: ${formatCurrencyBr(valorAcordado)} · Macroárea: ${macroarea} · Modalidade: ${modalidadeLabel}.`,
           dataInteracao: new Date(),
           leadId: existing.leadId,
           negocioId: id,

@@ -278,14 +278,20 @@ function Relatorios() {
               <article className="metric reportMetric"><div className="reportMetricIcon green"><CheckCircle2 size={19} /></div><span>Negócios fechados</span><strong>{relatorio.negociosFechadas}</strong><small>concluídos com sucesso</small></article>
               <article className="metric reportMetric"><div className="reportMetricIcon green"><CheckCircle2 size={19} /></div><span>Taxa de conversão</span><strong>{relatorio.taxaConversao}%</strong><small>fechadas / criadas no período</small></article>
             </>}
-            {mostrarEstatisticasPerdas && (
+            {mostrarEstatisticasPerdas && <>
               <article className="metric reportMetric">
                 <div className="reportMetricIcon red"><TrendingDown size={19} /></div>
                 <span>Negócios perdidos</span>
                 <strong>{relatorio.perdasNoPeriodo}</strong>
                 <small>marcados como perdidos no período</small>
               </article>
-            )}
+              <article className="metric reportMetric">
+                <div className="reportMetricIcon red"><TrendingDown size={19} /></div>
+                <span>Leads desqualificados</span>
+                <strong>{relatorio.desqualificacoesNoPeriodo ?? 0}</strong>
+                <small>desqualificados no funil no período</small>
+              </article>
+            </>}
           </section>
 
           {relatorio.termometroMej && (
@@ -300,22 +306,26 @@ function Relatorios() {
             <section className="panel reportLossStats">
               <div className="reportLossStatsHeader">
                 <div>
-                  <h2>Perdas por período</h2>
-                  <p>Quantidade de negócios marcados como perdidos {relatorio.agrupamentoPerdas === 'dia' ? 'por dia' : 'por mês'}.</p>
+                  <h2>Perdas e desqualificações por período</h2>
+                  <p>Quantidade de negócios perdidos e leads desqualificados {relatorio.agrupamentoPerdas === 'dia' ? 'por dia' : 'por mês'}.</p>
                 </div>
-                <span className="reportLossTotal">{relatorio.perdasNoPeriodo} perdas</span>
+                <span className="reportLossTotal">
+                  {relatorio.totalPerdasGerais ?? relatorio.perdasNoPeriodo} total ({relatorio.desqualificacoesNoPeriodo ?? 0} leads · {relatorio.perdasNoPeriodo} negócios)
+                </span>
               </div>
               {relatorio.perdasPorPeriodo?.length ? (
                 <div className="reportLossTableWrap">
-                  <table className="reportLossTable">
-                    <thead><tr><th>Período</th><th>Quantidade</th><th aria-label="Representação visual" /></tr></thead>
+                  <table className="reportLossTable reportAnalyticsTable">
+                    <thead><tr><th>Período</th><th>Leads desqualif.</th><th>Negócios perd.</th><th>Total</th><th>Proporção</th></tr></thead>
                     <tbody>
                       {relatorio.perdasPorPeriodo.map((item) => (
                         <tr key={item.periodo}>
                           <th scope="row">{item.periodo}</th>
-                          <td>{item.quantidade}</td>
-                          <td>
-                            <div className="reportLossBarTrack" aria-label={`${item.quantidade} perdas`}>
+                          <td>{item.leads ?? 0}</td>
+                          <td>{item.negocios ?? item.quantidade}</td>
+                          <td><strong>{item.quantidade}</strong></td>
+                          <td className="reportBarCell">
+                            <div className="reportLossBarTrack" aria-label={`${item.quantidade} perdas e desqualificações`}>
                               <span style={{ width: `${(item.quantidade / maiorQuantidadePerdas) * 100}%` }} />
                             </div>
                           </td>
@@ -324,7 +334,93 @@ function Relatorios() {
                     </tbody>
                   </table>
                 </div>
-              ) : <p className="tableMessage">Nenhuma perda no período selecionado.</p>}
+              ) : <p className="tableMessage">Nenhuma perda ou desqualificação no período selecionado.</p>}
+            </section>
+          )}
+
+          {mostrarEstatisticasPerdas && relatorio.analiseDesqualificacoes && (
+            <section className="panel reportLossStats">
+              <div className="reportLossStatsHeader">
+                <div>
+                  <h2>Análise de desqualificações e perdas</h2>
+                  <p>Onde os leads são desqualificados, em quais etapas ocorrem as perdas e principais motivos.</p>
+                </div>
+              </div>
+
+              <div className="reportAnalysisSummaryGrid">
+                <div className="reportAnalysisStat">
+                  <span>Total geral no período</span>
+                  <strong>{relatorio.analiseDesqualificacoes.total}</strong>
+                  <small>
+                    {relatorio.analiseDesqualificacoes.totalLeads} leads ({relatorio.analiseDesqualificacoes.percentualLeads}%) ·{' '}
+                    {relatorio.analiseDesqualificacoes.totalNegocios} negócios ({relatorio.analiseDesqualificacoes.percentualNegocios}%)
+                  </small>
+                </div>
+                <div className="reportAnalysisStat">
+                  <span>Principal motivo (Leads)</span>
+                  <strong>{relatorio.analiseDesqualificacoes.principalMotivoLeads?.motivo ?? '—'}</strong>
+                  <small>
+                    {relatorio.analiseDesqualificacoes.principalMotivoLeads
+                      ? `${relatorio.analiseDesqualificacoes.principalMotivoLeads.quantidade} (${relatorio.analiseDesqualificacoes.principalMotivoLeads.percentual}% das desqualificações)`
+                      : 'Nenhuma desqualificação'}
+                  </small>
+                </div>
+                <div className="reportAnalysisStat">
+                  <span>Principal motivo (Negócios)</span>
+                  <strong>{relatorio.analiseDesqualificacoes.principalMotivoNegocios?.motivo ?? '—'}</strong>
+                  <small>
+                    {relatorio.analiseDesqualificacoes.principalMotivoNegocios
+                      ? `${relatorio.analiseDesqualificacoes.principalMotivoNegocios.quantidade} (${relatorio.analiseDesqualificacoes.principalMotivoNegocios.percentual}% das perdas)`
+                      : 'Nenhuma perda em negócios'}
+                  </small>
+                </div>
+                <div className="reportAnalysisStat">
+                  <span>Etapa crítica de perda</span>
+                  <strong>{relatorio.analiseDesqualificacoes.etapaCritica?.etapa ?? '—'}</strong>
+                  <small>
+                    {relatorio.analiseDesqualificacoes.etapaCritica
+                      ? `${relatorio.analiseDesqualificacoes.etapaCritica.total} (${relatorio.analiseDesqualificacoes.etapaCritica.percentual}%) · Motivo: ${relatorio.analiseDesqualificacoes.etapaCritica.principalMotivo ?? '—'}`
+                      : 'Sem registros'}
+                  </small>
+                </div>
+                <div className="reportAnalysisStat">
+                  <span>Impacto em negócios perdidos</span>
+                  <strong>{relatorio.analiseDesqualificacoes.valorPerdidoEstimadoFormatado}</strong>
+                  <small>soma do valor estimado dos negócios perdidos</small>
+                </div>
+              </div>
+
+              {relatorio.analiseDesqualificacoes.porEtapa?.length > 0 && (
+                <div className="reportSubSection">
+                  <h3>Distribuição por etapa no momento da perda / desqualificação</h3>
+                  <div className="reportLossTableWrap">
+                    <table className="reportLossTable reportAnalyticsTable">
+                      <thead>
+                        <tr>
+                          <th>Etapa</th>
+                          <th>Leads desqualif.</th>
+                          <th>Negócios perd.</th>
+                          <th>Total</th>
+                          <th>%</th>
+                          <th className="reportTextCell">Motivo mais frequente</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {relatorio.analiseDesqualificacoes.porEtapa.map((item) => (
+                          <tr key={item.etapa}>
+                            <th scope="row">{item.etapa}</th>
+                            <td>{item.leads}</td>
+                            <td>{item.negocios}</td>
+                            <td><strong>{item.total}</strong></td>
+                            <td>{item.percentual}%</td>
+                            <td className="reportTextCell">{item.principalMotivo ?? '—'}</td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              )}
             </section>
           )}
 
@@ -332,26 +428,38 @@ function Relatorios() {
             <section className="panel reportLossStats">
               <div className="reportLossStatsHeader">
                 <div>
-                  <h2>Perdas por motivo</h2>
-                  <p>Distribuição dos motivos informados ao marcar negócios como perdidos.</p>
+                  <h2>Motivos de desqualificação e perda</h2>
+                  <p>Distribuição unificada dos motivos registrados em desqualificações de leads e perdas de negócios.</p>
                 </div>
               </div>
               {relatorio.perdasPorMotivo?.length ? (
                 <div className="reportLossTableWrap">
-                  <table className="reportLossTable reportLossReasonTable">
-                    <thead><tr><th>Motivo</th><th>Quantidade</th><th>Percentual</th></tr></thead>
+                  <table className="reportLossTable reportAnalyticsTable">
+                    <thead>
+                      <tr>
+                        <th>Motivo</th>
+                        <th>Leads desqualif.</th>
+                        <th>Negócios perd.</th>
+                        <th>Total</th>
+                        <th>Percentual</th>
+                        <th className="reportTextCell">Etapa mais frequente</th>
+                      </tr>
+                    </thead>
                     <tbody>
                       {relatorio.perdasPorMotivo.map((item) => (
                         <tr key={item.motivo}>
                           <th scope="row">{item.motivo}</th>
-                          <td>{item.quantidade}</td>
+                          <td>{item.leads ?? 0}</td>
+                          <td>{item.negocios ?? item.quantidade}</td>
+                          <td><strong>{item.quantidade}</strong></td>
                           <td>{item.percentual}%</td>
+                          <td className="reportTextCell">{item.etapaPrincipal ?? '—'}</td>
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
-              ) : <p className="tableMessage">Nenhum motivo de perda no período selecionado.</p>}
+              ) : <p className="tableMessage">Nenhum motivo de perda ou desqualificação no período selecionado.</p>}
             </section>
           )}
 
@@ -453,6 +561,116 @@ function Relatorios() {
                   </table>
                 </div>
               ) : <p className="tableMessage">Nenhum lead ou negócio encontrado no período selecionado.</p>}
+            </section>
+
+            <section className="panel reportLossStats">
+              <div className="reportLossStatsHeader">
+                <div>
+                  <h2>Conversão por origem do mapeamento</h2>
+                  <p>Evolução dos leads cadastrados no período desde o mapeamento até o fechamento (Pós Venda).</p>
+                </div>
+              </div>
+              {relatorio.conversaoPorOrigem?.length ? (
+                <div className="reportLossTableWrap">
+                  <table className="reportLossTable reportAnalyticsTable">
+                    <thead>
+                      <tr>
+                        <th>Origem</th>
+                        <th>Leads</th>
+                        <th>Diagnóstico</th>
+                        <th>Viraram Negócio</th>
+                        <th>Fechados (Pós Venda)</th>
+                        {mostrarEstatisticasPerdas && <th>Desqualif. / Perdidos</th>}
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {relatorio.conversaoPorOrigem.map((item) => (
+                        <tr key={item.origem}>
+                          <th scope="row">{item.origem}</th>
+                          <td>{item.totalLeads}</td>
+                          <td>{item.chegaramDiagnostico} ({item.taxaDiagnostico}%)</td>
+                          <td>{item.viraramNegocio} ({item.taxaNegocio}%)</td>
+                          <td><strong>{item.fechados} ({item.taxaConversao}%)</strong></td>
+                          {mostrarEstatisticasPerdas && <td>{item.perdidosDesqualificados}</td>}
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              ) : <p className="tableMessage">Nenhum lead cadastrado no período selecionado.</p>}
+            </section>
+
+            <section className="panel reportLossStats">
+              <div className="reportLossStatsHeader">
+                <div>
+                  <h2>Conversão por canal de prospecção</h2>
+                  <p>Efetividade dos canais na abordagem inicial (Entrada de Contato) e na marcação do Diagnóstico.</p>
+                </div>
+              </div>
+
+              <div className="reportSubSection">
+                <h3>1. Entrada de Contato (Abordagem inicial)</h3>
+                {relatorio.conversaoPorCanalProspeccao?.porEntradaContato?.length ? (
+                  <div className="reportLossTableWrap">
+                    <table className="reportLossTable reportAnalyticsTable">
+                      <thead>
+                        <tr>
+                          <th>Canal / Forma</th>
+                          <th>Abordados</th>
+                          <th>Sem retorno</th>
+                          <th>Diagnóstico</th>
+                          <th>Viraram Negócio</th>
+                          <th>Fechados</th>
+                          {mostrarEstatisticasPerdas && <th>Desqualif. / Perdidos</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {relatorio.conversaoPorCanalProspeccao.porEntradaContato.map((item) => (
+                          <tr key={item.canal}>
+                            <th scope="row">{item.canal}</th>
+                            <td>{item.total}</td>
+                            <td>{item.semRetorno}</td>
+                            <td>{item.avancaramDiagnostico} ({item.taxaDiagnostico}%)</td>
+                            <td>{item.viraramNegocio} ({item.taxaNegocio}%)</td>
+                            <td><strong>{item.fechados} ({item.taxaConversao}%)</strong></td>
+                            {mostrarEstatisticasPerdas && <td>{item.perdidosDesqualificados}</td>}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : <p className="tableMessage">Nenhuma entrada de contato registrada no período.</p>}
+              </div>
+
+              <div className="reportSubSection">
+                <h3>2. Prospecção no Diagnóstico (Marcação)</h3>
+                {relatorio.conversaoPorCanalProspeccao?.porDiagnostico?.length ? (
+                  <div className="reportLossTableWrap">
+                    <table className="reportLossTable reportAnalyticsTable">
+                      <thead>
+                        <tr>
+                          <th>Canal / Forma</th>
+                          <th>Diagnósticos</th>
+                          <th>Viraram Negócio</th>
+                          <th>Fechados (Pós Venda)</th>
+                          {mostrarEstatisticasPerdas && <th>Desqualif. / Perdidos</th>}
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {relatorio.conversaoPorCanalProspeccao.porDiagnostico.map((item) => (
+                          <tr key={item.canal}>
+                            <th scope="row">{item.canal}</th>
+                            <td>{item.total}</td>
+                            <td>{item.viraramNegocio} ({item.taxaNegocio}%)</td>
+                            <td><strong>{item.fechados} ({item.taxaConversao}%)</strong></td>
+                            {mostrarEstatisticasPerdas && <td>{item.perdidosDesqualificados}</td>}
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                ) : <p className="tableMessage">Nenhum diagnóstico registrado no período.</p>}
+              </div>
             </section>
 
             <section className="reportDetailsGrid">

@@ -30,7 +30,7 @@ export const create = async (request, response, next) => {
 
 export const update = async (request, response, next) => {
   try {
-    const lead = await leadsService.updateLead(request.params.id, request.body)
+    const lead = await leadsService.updateLead(request.params.id, request.body, request.user?.id)
     response.json(lead)
   } catch (error) {
     next(error)
@@ -49,6 +49,19 @@ export const remove = async (request, response, next) => {
 export const mudarEtapa = async (request, response, next) => {
   try {
     const lead = await leadsService.mudarEtapaLead(
+      request.params.id,
+      request.body,
+      request.user?.id
+    )
+    response.json(lead)
+  } catch (error) {
+    next(error)
+  }
+}
+
+export const toggleSemRetorno = async (request, response, next) => {
+  try {
+    const lead = await leadsService.toggleSemRetornoLead(
       request.params.id,
       request.body,
       request.user?.id

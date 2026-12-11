@@ -3,6 +3,8 @@ import prisma from '../lib/prisma.js'
 import { parseDateInput, toDateOnlyInstant } from '../utils/date.js'
 import { buildLeadsImportTemplateBuffer, parseSpreadsheetRows } from '../utils/spreadsheet.js'
 import { registrarResponsavelLead } from './responsavelHistorico.service.js'
+import { resolveActiveNichoForLead } from './nichos.service.js'
+import { resolveCidadeEstado } from './localidades.service.js'
 
 const ImportRules = {
   upsert: 'upsert',
@@ -77,7 +79,7 @@ const findExistingLead = async (row) => {
   return null
 }
 
-const mapRowToLeadData = (row, usuarioId) => {
+const mapRowToLeadData = async (row, usuarioId) => {
   const nome = row.nome?.trim()
   if (!nome) {
     return { error: 'Nome é obrigatório' }
@@ -88,19 +90,62 @@ const mapRowToLeadData = (row, usuarioId) => {
     return { error: 'Data de cadastro inválida' }
   }
 
+  let cidade = row.cidade?.trim() || null
+  let estado = row.estado?.trim().toUpperCase() || null
+  if (cidade && estado) {
+    try {
+      const resolved = resolveCidadeEstado(cidade, estado)
+      cidade = resolved.cidade
+      estado = resolved.estado
+    } catch (err) {
+      return { error: err.message }
+    }
+  }
+
+  let nicho = row.nicho?.trim() || null
+  let nichoId = null
+  if (nicho) {
+    try {
+      const nichoRecord = await resolveActiveNichoForLead({ nicho })
+      nicho = nichoRecord.nome
+      nichoId = nichoRecord.id
+    } catch (err) {
+      return { error: err.message }
+    }
+  }
+
+  const anosMercado = row.anos_mercado?.trim() ? Number(row.anos_mercado) : null
+  const notaRaw = row.avaliacao_google_nota?.trim()
+  const avaliacaoGoogleNota = notaRaw ? Number(String(notaRaw).replace(',', '.')) : null
+  const horarioTexto = row.horario_funcionamento?.trim() || null
+  const horarioNaoEncontrado = horarioTexto?.toLowerCase() === 'não encontrado' || horarioTexto?.toLowerCase() === 'nao encontrado'
+
   return {
     data: {
       nome,
       email: row.email?.trim() || null,
       telefone: row.telefone?.trim() || null,
       empresa: row.empresa?.trim() || null,
-      cidade: row.cidade?.trim() || null,
-      nicho: row.nicho?.trim() || null,
+      cidade,
+      estado,
+      origemMapeamento: row.origem_mapeamento?.trim() || null,
+      nicho,
+      nichoId,
+      googleMapsUrl: row.google_maps_url?.trim() || null,
+      anosMercado: Number.isInteger(anosMercado) && anosMercado >= 0 ? anosMercado : null,
+      avaliacaoGoogleNota:
+        Number.isFinite(avaliacaoGoogleNota) && avaliacaoGoogleNota >= 0 && avaliacaoGoogleNota <= 5
+          ? Number(avaliacaoGoogleNota.toFixed(1))
+          : null,
+      avaliacaoGoogleDestaque: row.avaliacao_google_destaque?.trim() || null,
+      horarioFuncionamento: horarioNaoEncontrado ? null : horarioTexto,
+      horarioNaoEncontrado,
       observacoes: row.observacoes?.trim() || null,
       status: parseStatus(row.status),
       dataCadastro,
       usuarioId,
     },
+    siteInstagram: row.site_instagram?.trim() || null,
   }
 }
 
@@ -162,7 +207,7 @@ export const importLeadsFromFile = async (file, ruleParam) => {
       continue
     }
 
-    const mapped = mapRowToLeadData(row, usuarioId)
+    const mapped = await mapRowToLeadData(row, usuarioId)
     if (mapped.error) {
       summary.errors += 1
       summary.details.push({ line, message: mapped.error })
@@ -198,6 +243,34 @@ export const importLeadsFromFile = async (file, ruleParam) => {
           responsaveis: {
             connect: [{ id: usuarioId }],
           },
+          contatos: {
+            create: {
+              nome: mapped.data.nome,
+              email: mapped.data.email,
+              principal: true,
+              ...(mapped.data.telefone
+                ? {
+                    canais: {
+                      create: {
+                        tipo: 'WhatsApp',
+                        valor: mapped.data.telefone,
+                        principal: true,
+                      },
+                    },
+                  }
+                : {}),
+            },
+          },
+          ...(mapped.siteInstagram
+            ? {
+                links: {
+                  create: {
+                    tipo: mapped.siteInstagram.startsWith('@') ? 'Instagram' : 'Site',
+                    valor: mapped.siteInstagram,
+                  },
+                },
+              }
+            : {}),
         },
       })
       await registrarResponsavelLead(

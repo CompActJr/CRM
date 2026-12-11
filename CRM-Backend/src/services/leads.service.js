@@ -1,23 +1,24 @@
-import { ErrorMessages, isEtapaPosVenda } from '../config/constants.js'
+import {
+  ErrorMessages,
+  LEAD_DESQUALIFICADO_INTERACAO_PREFIX,
+  isEtapaPosVenda,
+} from '../config/constants.js'
 import prisma from '../lib/prisma.js'
 import { TransactionOptions } from '../lib/transaction.js'
 import { parseDateInput, toDateOnlyInstant } from '../utils/date.js'
 import { buildLeadUsuarioWhere, parseUsuarioIdFilter } from '../utils/usuarioFilter.js'
 import {
-  leadIncludeDetail,
   leadIncludeUsuario,
-  mapLeadDetailToResponse,
   mapLeadToResponse,
 } from '../utils/leadMapper.js'
+import { mapNegocioToResponse, negocioInclude } from '../utils/negocioMapper.js'
 import {
   buildTarefaResumo,
   collectLeadPendingDates,
   sortByPendingTasks,
 } from '../utils/tarefaResumo.js'
 import {
-  registrarResponsavelLead,
   registrarResponsaveisLead,
-  sincronizarResponsavelLead,
   sincronizarResponsaveisLead,
 } from './responsavelHistorico.service.js'
 import {
@@ -25,7 +26,12 @@ import {
   registrarMudancaEtapaLead,
   corrigirHistoricoEtapaLead,
 } from './leadEtapaHistorico.service.js'
-import { normalizeString} from "../utils/stringNormalize.js"
+import { resolveActiveNichoForLead } from './nichos.service.js'
+import { isValidGoogleMapsUrl, resolveCidadeEstado } from './localidades.service.js'
+import { normalizeString } from '../utils/stringNormalize.js'
+
+const VALID_CANAL_TIPOS = new Set(['Telefone', 'WhatsApp', 'Ambos'])
+const VALID_LINK_TIPOS = new Set(['Site', 'Instagram', 'Outro'])
 
 const parseLeadId = (id) => {
   const parsed = Number(id)
@@ -55,13 +61,167 @@ const parseStatusFilter = (query) => {
   return null
 }
 
-const buildLeadData = async (body, excludeId = null) => {
-  const nome = body.nome?.trim()
-  if (!nome) {
-    const error = new Error(ErrorMessages.nomeRequired)
+const parseOptionalInt = (value) => {
+  if (value === undefined || value === null || value === '') return null
+  const num = Number(value)
+  if (!Number.isInteger(num) || num < 0) {
+    const error = new Error('Anos de mercado deve ser um número inteiro válido')
     error.statusCode = 400
     throw error
   }
+  return num
+}
+
+const parseOptionalAvaliacaoNota = (value) => {
+  if (value === undefined || value === null || value === '') return null
+  const normalized = String(value).replace(',', '.').trim()
+  if (!normalized) return null
+  const num = Number(normalized)
+  if (!Number.isFinite(num) || num < 0 || num > 5) {
+    const error = new Error(ErrorMessages.avaliacaoNotaInvalid)
+    error.statusCode = 400
+    throw error
+  }
+  return Number(num.toFixed(1))
+}
+
+const parseContatosInput = (body) => {
+  const rawContatos = Array.isArray(body.contatos) ? body.contatos : null
+
+  if (!rawContatos) {
+    const nome = body.nome?.trim()
+    const telefone = body.telefone?.trim()
+    if (!nome || !telefone) {
+      const error = new Error(ErrorMessages.contatosRequired)
+      error.statusCode = 400
+      throw error
+    }
+    return [
+      {
+        id: null,
+        nome,
+        cargo: body.cargo?.trim() || null,
+        email: body.email?.trim() || null,
+        principal: true,
+        canais: [{ tipo: 'WhatsApp', valor: telefone, principal: true }],
+      },
+    ]
+  }
+
+  if (rawContatos.length === 0) {
+    const error = new Error(ErrorMessages.contatosRequired)
+    error.statusCode = 400
+    throw error
+  }
+
+  const normalized = rawContatos.map((contato, idx) => {
+    const nome = contato?.nome?.trim()
+    if (!nome) {
+      const error = new Error(ErrorMessages.contatoNomeRequired)
+      error.statusCode = 400
+      throw error
+    }
+
+    const rawCanais = Array.isArray(contato.canais) ? contato.canais : []
+    const validCanais = rawCanais
+      .map((canal) => ({
+        tipo: VALID_CANAL_TIPOS.has(canal?.tipo) ? canal.tipo : 'WhatsApp',
+        valor: String(canal?.valor ?? '').trim(),
+        principal: Boolean(canal?.principal),
+      }))
+      .filter((canal) => Boolean(canal.valor))
+
+    if (validCanais.length === 0) {
+      const fallbackTel = String(contato?.telefone ?? '').trim()
+      if (fallbackTel) {
+        validCanais.push({ tipo: 'WhatsApp', valor: fallbackTel, principal: true })
+      }
+    }
+
+    if (validCanais.length === 0) {
+      const error = new Error(ErrorMessages.contatoCanalRequired)
+      error.statusCode = 400
+      throw error
+    }
+
+    if (!validCanais.some((canal) => canal.principal)) {
+      validCanais[0].principal = true
+    }
+
+    const parsedContatoId = Number(contato?.id)
+    return {
+      id: Number.isInteger(parsedContatoId) && parsedContatoId > 0 ? parsedContatoId : null,
+      nome,
+      cargo: contato?.cargo?.trim() || null,
+      email: contato?.email?.trim() || null,
+      principal: Boolean(contato?.principal) || idx === 0,
+      canais: validCanais,
+    }
+  })
+
+  const firstPrincipalIdx = normalized.findIndex((item) => item.principal)
+  normalized.forEach((item, idx) => {
+    item.principal = idx === (firstPrincipalIdx >= 0 ? firstPrincipalIdx : 0)
+  })
+
+  return normalized
+}
+
+const parseLinksInput = (rawLinks) => {
+  if (!Array.isArray(rawLinks)) return []
+  const cleaned = []
+  for (const link of rawLinks) {
+    const valor = String(link?.valor ?? '').trim()
+    const descricao = String(link?.descricao ?? '').trim()
+    if (!valor && !descricao) continue
+    if (!valor) {
+      const error = new Error('Informe o link ou @ para cada item de site/rede social adicionado')
+      error.statusCode = 400
+      throw error
+    }
+    cleaned.push({
+      tipo: VALID_LINK_TIPOS.has(link?.tipo) ? link.tipo : 'Site',
+      valor,
+      descricao: descricao || null,
+    })
+  }
+  return cleaned
+}
+
+const buildLeadData = async (body, existing = null) => {
+  const empresa = body.empresa?.trim()
+  if (!empresa) {
+    const error = new Error(ErrorMessages.empresaRequired)
+    error.statusCode = 400
+    throw error
+  }
+
+  const { cidade, estado } = resolveCidadeEstado(body.cidade, body.estado)
+
+  const origemMapeamento = body.origemMapeamento?.trim()
+  if (!origemMapeamento) {
+    const error = new Error(ErrorMessages.origemMapeamentoRequired)
+    error.statusCode = 400
+    throw error
+  }
+
+  const nichoRecord = await resolveActiveNichoForLead(
+    { nichoId: body.nichoId, nicho: body.nicho },
+    existing?.nichoId ?? null
+  )
+
+  const googleMapsUrl = body.googleMapsUrl?.trim() || null
+  if (googleMapsUrl && !isValidGoogleMapsUrl(googleMapsUrl)) {
+    const error = new Error(ErrorMessages.googleMapsUrlInvalid)
+    error.statusCode = 400
+    throw error
+  }
+
+  const contatos = parseContatosInput(body)
+  const links = parseLinksInput(body.links)
+  const contatoPrincipal = contatos.find((c) => c.principal) || contatos[0]
+  const canalPrincipal =
+    contatoPrincipal.canais.find((c) => c.principal) || contatoPrincipal.canais[0]
 
   const dataCadastro = parseDateInput(body.dataCadastro)
   if (!dataCadastro) {
@@ -76,7 +236,7 @@ const buildLeadData = async (body, excludeId = null) => {
     body.responsaveisIds ?? body.usuarioIds ?? body.usuarioId
   )
   if (responsaveisIds.length === 0) {
-    const error = new Error(ErrorMessages.responsaveisRequired || 'Pelo menos um responsável deve ser informado')
+    const error = new Error(ErrorMessages.responsaveisRequired)
     error.statusCode = 400
     throw error
   }
@@ -85,41 +245,128 @@ const buildLeadData = async (body, excludeId = null) => {
     where: { id: { in: responsaveisIds } },
   })
   if (usuariosCount !== responsaveisIds.length) {
-    const error = new Error(ErrorMessages.responsaveisNotFound || 'Um ou mais responsáveis informados não foram encontrados')
+    const error = new Error(ErrorMessages.responsaveisNotFound)
     error.statusCode = 400
     throw error
   }
 
   const usuarioId = responsaveisIds[0]
-
   const status = body.status === 'Inativo' ? 'Inativo' : 'Ativo'
 
-  // Valida CNPJ duplicado
   const cnpj = body.cnpj?.trim() || null
   if (cnpj) {
     const where = { cnpj }
-    if (excludeId) where.NOT = { id: excludeId }
-    const existing = await prisma.lead.findFirst({ where })
-    if (existing) {
+    if (existing?.id) where.NOT = { id: existing.id }
+    const duplicateCnpj = await prisma.lead.findFirst({ where })
+    if (duplicateCnpj) {
       const error = new Error(ErrorMessages.cnpjInUse)
       error.statusCode = 409
       throw error
     }
   }
 
+  const anosMercado = parseOptionalInt(body.anosMercado)
+  const avaliacaoGoogleNota = parseOptionalAvaliacaoNota(body.avaliacaoGoogleNota)
+  const avaliacaoGoogleDestaque = body.avaliacaoGoogleDestaque?.trim() || null
+  const horarioNaoEncontrado = Boolean(body.horarioNaoEncontrado)
+  const horarioFuncionamento = horarioNaoEncontrado
+    ? null
+    : body.horarioFuncionamento?.trim() || null
+
   return {
-    nome,
-    cnpj,
-    email: body.email?.trim() || null,
-    telefone: body.telefone?.trim() || null,
-    empresa: body.empresa?.trim() || null,
-    cidade: body.cidade?.trim() || null,
-    nicho: body.nicho?.trim() || null,
-    observacoes: body.observacoes?.trim() || null,
-    status,
-    dataCadastro,
-    usuarioId,
+    leadData: {
+      nome: contatoPrincipal.nome.slice(0, 120),
+      cnpj,
+      email: body.email?.trim() || contatoPrincipal.email || null,
+      telefone: canalPrincipal.valor.slice(0, 40),
+      empresa,
+      cidade,
+      estado,
+      origemMapeamento,
+      nicho: nichoRecord.nome,
+      nichoId: nichoRecord.id,
+      googleMapsUrl,
+      anosMercado,
+      avaliacaoGoogleNota,
+      avaliacaoGoogleDestaque,
+      horarioFuncionamento,
+      horarioNaoEncontrado,
+      observacoes: body.observacoes?.trim() || null,
+      status,
+      dataCadastro,
+      usuarioId,
+    },
     responsaveisIds,
+    contatos,
+    links,
+  }
+}
+
+const syncLeadContatosAndLinks = async (tx, leadId, contatos, links) => {
+  const existingContatos = await tx.leadContato.findMany({
+    where: { leadId },
+    select: { id: true },
+  })
+  const existingIds = new Set(existingContatos.map((item) => item.id))
+  const keepIds = new Set()
+
+  for (const contato of contatos) {
+    if (contato.id && existingIds.has(contato.id)) {
+      keepIds.add(contato.id)
+      await tx.leadContato.update({
+        where: { id: contato.id },
+        data: {
+          nome: contato.nome,
+          cargo: contato.cargo,
+          email: contato.email,
+          principal: contato.principal,
+        },
+      })
+      await tx.leadContatoCanal.deleteMany({ where: { leadContatoId: contato.id } })
+      await tx.leadContatoCanal.createMany({
+        data: contato.canais.map((canal) => ({
+          leadContatoId: contato.id,
+          tipo: canal.tipo,
+          valor: canal.valor,
+          principal: canal.principal,
+        })),
+      })
+    } else {
+      const createdContato = await tx.leadContato.create({
+        data: {
+          leadId,
+          nome: contato.nome,
+          cargo: contato.cargo,
+          email: contato.email,
+          principal: contato.principal,
+          canais: {
+            create: contato.canais.map((canal) => ({
+              tipo: canal.tipo,
+              valor: canal.valor,
+              principal: canal.principal,
+            })),
+          },
+        },
+      })
+      keepIds.add(createdContato.id)
+    }
+  }
+
+  const removeIds = [...existingIds].filter((id) => !keepIds.has(id))
+  if (removeIds.length > 0) {
+    await tx.leadContato.deleteMany({ where: { id: { in: removeIds } } })
+  }
+
+  await tx.leadLink.deleteMany({ where: { leadId } })
+  if (links.length > 0) {
+    await tx.leadLink.createMany({
+      data: links.map((link) => ({
+        leadId,
+        tipo: link.tipo,
+        valor: link.valor,
+        descricao: link.descricao,
+      })),
+    })
   }
 }
 
@@ -138,7 +385,10 @@ export const listLeads = async (query = {}) => {
   const cnpj = normalizeString(query.cnpj)
   const empresa = normalizeString(query.empresa)
   const cidade = normalizeString(query.cidade)
+  const estado = query.estado?.trim().toUpperCase() || null
   const nicho = normalizeString(query.nicho)
+  const nichoId = query.nichoId ? Number(query.nichoId) : null
+  const semRetorno = query.semRetorno === 'true' || query.semRetorno === '1'
   const dataInicio = parseDateInput(query.dataInicio)
   const dataFim = parseDateInput(query.dataFim)
   if (query.dataInicio && !dataInicio) {
@@ -164,7 +414,10 @@ export const listLeads = async (query = {}) => {
   }
 
   if (nome) {
-    where.nome = { contains: nome, mode: 'insensitive' }
+    where.OR = [
+      { nome: { contains: nome, mode: 'insensitive' } },
+      { contatos: { some: { nome: { contains: nome, mode: 'insensitive' } } } },
+    ]
   }
 
   if (cnpj) {
@@ -179,22 +432,28 @@ export const listLeads = async (query = {}) => {
     where.cidade = { contains: cidade, mode: 'insensitive' }
   }
 
+  if (estado) {
+    where.estado = estado
+  }
+
   if (dataInicio || dataFim) {
     where.dataCadastro = {}
-    if (dataInicio) {
-      where.dataCadastro.gte = dataInicio
-    }
-    if (dataFim) {
-      where.dataCadastro.lte = dataFim
-    }
+    if (dataInicio) where.dataCadastro.gte = dataInicio
+    if (dataFim) where.dataCadastro.lte = dataFim
   }
 
   if (status) {
     where.status = status
   }
 
-  if (nicho) {
+  if (Number.isInteger(nichoId) && nichoId > 0) {
+    where.nichoId = nichoId
+  } else if (nicho) {
     where.nicho = { contains: nicho, mode: 'insensitive' }
+  }
+
+  if (semRetorno) {
+    where.semRetornoContato = true
   }
 
   const leads = await prisma.lead.findMany({
@@ -227,7 +486,13 @@ export const getLeadById = async (idParam) => {
 
   const lead = await prisma.lead.findUnique({
     where: { id },
-    include: leadIncludeDetail,
+    include: {
+      ...leadIncludeUsuario,
+      negocios: {
+        include: negocioInclude,
+        orderBy: { dataCriacao: 'desc' },
+      },
+    },
   })
 
   if (!lead) {
@@ -236,25 +501,29 @@ export const getLeadById = async (idParam) => {
     throw error
   }
 
-  return mapLeadDetailToResponse(lead)
+  return {
+    ...mapLeadToResponse(lead),
+    negocios: (lead.negocios ?? []).map(mapNegocioToResponse),
+  }
 }
 
 export const createLead = async (body) => {
-  const { responsaveisIds, ...data } = await buildLeadData(body)
+  const { leadData, responsaveisIds, contatos, links } = await buildLeadData(body)
   const etapaInicial = await prisma.etapaFunil.findFirst({ orderBy: { ordem: 'asc' } })
   const etapaFunilId = etapaInicial ? etapaInicial.id : 1
 
   const lead = await prisma.$transaction(async (tx) => {
     const created = await tx.lead.create({
       data: {
-        ...data,
+        ...leadData,
         etapaFunilId,
         responsaveis: {
           connect: responsaveisIds.map((id) => ({ id })),
         },
       },
-      include: leadIncludeUsuario,
     })
+
+    await syncLeadContatosAndLinks(tx, created.id, contatos, links)
     await registrarResponsaveisLead(
       tx,
       created.id,
@@ -262,9 +531,197 @@ export const createLead = async (body) => {
       toDateOnlyInstant(created.dataCadastro)
     )
     await registrarEntradaEtapaLead(tx, created.id, etapaFunilId, created.createdAt)
-    return created
+
+    return tx.lead.findUnique({
+      where: { id: created.id },
+      include: leadIncludeUsuario,
+    })
   }, TransactionOptions)
+
   return mapLeadToResponse(lead)
+}
+
+const resolveTransitionUsuarioId = async (existing, body, usuarioIdParam) => {
+  const candidateId =
+    parseUsuarioId(body.interacao?.usuarioId) ||
+    parseUsuarioId(body.usuarioId) ||
+    parseUsuarioId(usuarioIdParam)
+
+  if (candidateId) {
+    const solicitante = await prisma.usuario.findUnique({
+      where: { id: candidateId },
+      select: { id: true },
+    })
+    if (solicitante) return solicitante.id
+  }
+
+  const leadOwnerId = existing.usuarioId || existing.responsaveis?.[0]?.id
+  if (leadOwnerId) {
+    const leadOwner = await prisma.usuario.findUnique({
+      where: { id: leadOwnerId },
+      select: { id: true },
+    })
+    if (leadOwner) return leadOwner.id
+  }
+
+  const fallbackUser = await prisma.usuario.findFirst({
+    where: { ativo: true },
+    select: { id: true },
+    orderBy: { id: 'asc' },
+  })
+  return fallbackUser?.id ?? null
+}
+
+const buildStageTransitionPlan = async (existing, targetEtapa, body) => {
+  const origemOrdem = existing.etapaFunil?.ordem ?? 1
+  const destinoOrdem = targetEtapa.ordem
+  const transicao = body.transicao ?? body
+
+  if (destinoOrdem >= 4) {
+    const error = new Error(ErrorMessages.leadEtapaPropostaRequiresNegocio)
+    error.statusCode = 400
+    throw error
+  }
+
+  if (origemOrdem === 2 && destinoOrdem !== 1 && destinoOrdem !== 3) {
+    const error = new Error(ErrorMessages.transicaoEntradaContatoRestrita)
+    error.statusCode = 400
+    throw error
+  }
+
+  // Retorno de Entrada de Contato -> Mapeamento
+  if (origemOrdem === 2 && destinoOrdem === 1) {
+    const motivoRetorno = String(transicao.motivoRetorno ?? '').trim()
+    if (!motivoRetorno) {
+      const error = new Error(ErrorMessages.motivoRetornoRequired)
+      error.statusCode = 400
+      throw error
+    }
+    return {
+      leadUpdate: {
+        semRetornoContato: false,
+        semRetornoMarcadoEm: null,
+        semRetornoPorId: null,
+      },
+      historicoExtra: { motivoRetorno },
+      autoDescricao: `Lead retornou de "${existing.etapaFunil.nome}" para "${targetEtapa.nome}". Motivo: ${motivoRetorno}`,
+    }
+  }
+
+  // Avanço para Entrada de Contato (ordem 2)
+  if (destinoOrdem === 2) {
+    const formaContato = String(transicao.formaContato ?? '').trim()
+    if (!formaContato) {
+      const error = new Error(ErrorMessages.formaContatoEntradaRequired)
+      error.statusCode = 400
+      throw error
+    }
+    const isMensagem = normalizeString(formaContato) === 'mensagem'
+    const canalMensagem = isMensagem ? String(transicao.canalMensagem ?? '').trim() : null
+    if (isMensagem && !canalMensagem) {
+      const error = new Error(ErrorMessages.canalMensagemRequired)
+      error.statusCode = 400
+      throw error
+    }
+    const canalLabel = canalMensagem ? ` (${canalMensagem})` : ''
+    return {
+      leadUpdate: {
+        formaContatoEntrada: formaContato,
+        canalMensagemEntrada: canalMensagem,
+      },
+      historicoExtra: { formaContato, canalMensagem },
+      autoDescricao: `Lead movido para "${targetEtapa.nome}" via ${formaContato}${canalLabel}.`,
+    }
+  }
+
+  // Avanço para Diagnóstico (ordem 3)
+  if (destinoOrdem === 3) {
+    const diag = body.diagnostico ?? transicao
+    const contatosIdsSelecionados = parseRelationIds(diag.contatosIds)
+    if (contatosIdsSelecionados.length === 0) {
+      const error = new Error(ErrorMessages.diagnosticoContatosRequired)
+      error.statusCode = 400
+      throw error
+    }
+
+    const validCount = await prisma.leadContato.count({
+      where: { leadId: existing.id, id: { in: contatosIdsSelecionados } },
+    })
+    if (validCount !== contatosIdsSelecionados.length) {
+      const error = new Error('Um ou mais contatos selecionados não pertencem a este lead.')
+      error.statusCode = 400
+      throw error
+    }
+
+    const formaProspeccao = String(diag.formaProspeccao ?? '').trim()
+    if (!formaProspeccao) {
+      const error = new Error(ErrorMessages.diagnosticoProspeccaoRequired)
+      error.statusCode = 400
+      throw error
+    }
+    const isMensagem = normalizeString(formaProspeccao) === 'mensagem'
+    const canalMensagem = isMensagem ? String(diag.canalMensagem ?? '').trim() : null
+    if (isMensagem && !canalMensagem) {
+      const error = new Error(ErrorMessages.canalMensagemRequired)
+      error.statusCode = 400
+      throw error
+    }
+
+    const contatoConfirmacao = String(diag.contatoConfirmacao ?? '').trim()
+    if (!contatoConfirmacao) {
+      const error = new Error(ErrorMessages.diagnosticoContatoConfirmacaoRequired)
+      error.statusCode = 400
+      throw error
+    }
+
+    const formatoConfirmacao = String(diag.formatoConfirmacao ?? '').trim()
+    if (!formatoConfirmacao) {
+      const error = new Error(ErrorMessages.diagnosticoFormatoConfirmacaoRequired)
+      error.statusCode = 400
+      throw error
+    }
+
+    const cenarioEmpresa = String(diag.cenarioEmpresa ?? '').trim()
+    if (!cenarioEmpresa) {
+      const error = new Error(ErrorMessages.diagnosticoCenarioRequired)
+      error.statusCode = 400
+      throw error
+    }
+
+    const cargosPorContato =
+      diag.cargosPorContato && typeof diag.cargosPorContato === 'object'
+        ? diag.cargosPorContato
+        : {}
+
+    const canalLabel = canalMensagem ? ` (${canalMensagem})` : ''
+    return {
+      diagnosticoPlan: {
+        contatosIdsSelecionados,
+        cargosPorContato,
+      },
+      leadUpdate: {
+        diagnosticoFormaProspeccao: formaProspeccao,
+        diagnosticoCanalMensagem: canalMensagem,
+        diagnosticoContatoConfirmacao: contatoConfirmacao,
+        diagnosticoFormatoConfirmacao: formatoConfirmacao,
+        diagnosticoCenarioEmpresa: cenarioEmpresa,
+        semRetornoContato: false,
+        semRetornoMarcadoEm: null,
+        semRetornoPorId: null,
+      },
+      historicoExtra: {
+        formaContato: formaProspeccao,
+        canalMensagem,
+      },
+      autoDescricao: `Lead avançou para "${targetEtapa.nome}" (${formaProspeccao}${canalLabel} · Confirmação: ${formatoConfirmacao} em ${contatoConfirmacao}).`,
+    }
+  }
+
+  return {
+    leadUpdate: {},
+    historicoExtra: {},
+    autoDescricao: `Lead movido para a etapa "${targetEtapa.nome}".`,
+  }
 }
 
 export const mudarEtapaLead = async (idParam, body, usuarioIdParam) => {
@@ -292,34 +749,7 @@ export const mudarEtapaLead = async (idParam, body, usuarioIdParam) => {
     throw error
   }
 
-  const candidateId =
-    parseUsuarioId(body.interacao?.usuarioId) ||
-    parseUsuarioId(body.usuarioId) ||
-    parseUsuarioId(usuarioIdParam)
-
-  const solicitante = candidateId
-    ? await prisma.usuario.findUnique({ where: { id: candidateId }, select: { id: true } })
-    : null
-
-  let usuarioId = solicitante?.id
-
-  if (!usuarioId) {
-    const leadOwnerId = existing.usuarioId || existing.responsaveis?.[0]?.id
-    const leadOwner = leadOwnerId
-      ? await prisma.usuario.findUnique({ where: { id: leadOwnerId }, select: { id: true } })
-      : null
-    usuarioId = leadOwner?.id
-  }
-
-  if (!usuarioId) {
-    const fallbackUser = await prisma.usuario.findFirst({
-      where: { ativo: true },
-      select: { id: true },
-      orderBy: { id: 'asc' },
-    })
-    usuarioId = fallbackUser?.id
-  }
-
+  const usuarioId = await resolveTransitionUsuarioId(existing, body, usuarioIdParam)
   if (!usuarioId) {
     const error = new Error('Nenhum usuário válido encontrado para registrar a interação.')
     error.statusCode = 400
@@ -374,7 +804,7 @@ export const mudarEtapaLead = async (idParam, body, usuarioIdParam) => {
       await tx.interacao.create({
         data: {
           tipo: 'Registro',
-          descricao: `Lead desqualificado no funil. Motivo: ${motivo.nome}`,
+          descricao: `${LEAD_DESQUALIFICADO_INTERACAO_PREFIX}${motivo.nome}`,
           dataInteracao: new Date(),
           leadId: id,
           usuarioId,
@@ -387,7 +817,6 @@ export const mudarEtapaLead = async (idParam, body, usuarioIdParam) => {
     return mapLeadToResponse(updated)
   }
 
-  // Mudança normal de etapa (1, 2, 3)
   const etapaFunilId = Number(body.etapaFunilId)
   if (!etapaFunilId) {
     const error = new Error('Etapa de destino inválida.')
@@ -402,23 +831,35 @@ export const mudarEtapaLead = async (idParam, body, usuarioIdParam) => {
     throw error
   }
 
-  if (etapa.ordem >= 4) {
-    const error = new Error(ErrorMessages.leadEtapaPropostaRequiresNegocio)
-    error.statusCode = 400
-    throw error
-  }
+  const plan = await buildStageTransitionPlan(existing, etapa, body)
 
   const updated = await prisma.$transaction(async (tx) => {
+    const finalDiagContatosIds = [...(plan.diagnosticoPlan?.contatosIdsSelecionados ?? [])]
+
+    if (plan.diagnosticoPlan) {
+      for (const [cid, cargoVal] of Object.entries(plan.diagnosticoPlan.cargosPorContato)) {
+        const contatoId = Number(cid)
+        if (!Number.isInteger(contatoId) || contatoId < 1) continue
+        await tx.leadContato.updateMany({
+          where: { id: contatoId, leadId: id },
+          data: { cargo: String(cargoVal ?? '').trim() || null },
+        })
+      }
+    }
+
+    const historicoMeta = { ...plan.historicoExtra, usuarioId }
     if (body.registrarHistoricoEtapa === false) {
-      await corrigirHistoricoEtapaLead(tx, id, etapaFunilId, existing.createdAt)
+      await corrigirHistoricoEtapaLead(tx, id, etapaFunilId, existing.createdAt, historicoMeta)
     } else {
-      await registrarMudancaEtapaLead(tx, id, etapaFunilId)
+      await registrarMudancaEtapaLead(tx, id, etapaFunilId, new Date(), historicoMeta)
     }
 
     const leadUpdated = await tx.lead.update({
       where: { id },
       data: {
         etapaFunilId,
+        ...plan.leadUpdate,
+        ...(plan.diagnosticoPlan ? { diagnosticoContatosIds: [...new Set(finalDiagContatosIds)] } : {}),
         ...(existing.status === 'Inativo' || existing.motivoPerdaId
           ? { status: 'Ativo', motivoPerdaId: null }
           : {}),
@@ -426,11 +867,11 @@ export const mudarEtapaLead = async (idParam, body, usuarioIdParam) => {
       include: leadIncludeUsuario,
     })
 
-    const descricaoInteracao = body.interacao?.descricao
+    const descricaoInteracao = body.interacao?.descricao?.trim()
       ? body.interacao.descricao.trim()
       : existing.status === 'Inativo'
         ? `Lead reativado e movido para a etapa "${etapa.nome}".`
-        : `Lead movido para a etapa "${etapa.nome}".`
+        : plan.autoDescricao
 
     await tx.interacao.create({
       data: {
@@ -448,7 +889,7 @@ export const mudarEtapaLead = async (idParam, body, usuarioIdParam) => {
   return mapLeadToResponse(updated)
 }
 
-export const updateLead = async (idParam, body) => {
+export const toggleSemRetornoLead = async (idParam, body = {}, usuarioIdParam = null) => {
   const id = parseLeadId(idParam)
   if (!id) {
     const error = new Error(ErrorMessages.invalidLeadId)
@@ -458,7 +899,72 @@ export const updateLead = async (idParam, body) => {
 
   const existing = await prisma.lead.findUnique({
     where: { id },
-    include: { responsaveis: { select: { id: true } } },
+    include: { etapaFunil: true, responsaveis: { select: { id: true } } },
+  })
+  if (!existing) {
+    const error = new Error(ErrorMessages.leadNotFound)
+    error.statusCode = 404
+    throw error
+  }
+  if (existing.status !== 'Ativo' || existing.etapaFunil?.ordem !== 2) {
+    const error = new Error(
+      'A tag "Sem retorno" só pode ser marcada para leads ativos na etapa Entrada de Contato.'
+    )
+    error.statusCode = 400
+    throw error
+  }
+
+  const usuarioId = await resolveTransitionUsuarioId(existing, body, usuarioIdParam)
+  const nextFlag =
+    body.semRetornoContato !== undefined
+      ? Boolean(body.semRetornoContato)
+      : !existing.semRetornoContato
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const leadUpdated = await tx.lead.update({
+      where: { id },
+      data: {
+        semRetornoContato: nextFlag,
+        semRetornoMarcadoEm: nextFlag ? new Date() : null,
+        semRetornoPorId: nextFlag ? usuarioId : null,
+      },
+      include: leadIncludeUsuario,
+    })
+
+    if (usuarioId) {
+      await tx.interacao.create({
+        data: {
+          tipo: 'Registro',
+          descricao: nextFlag
+            ? 'Tag "Sem retorno (disponível para prospecção)" adicionada na etapa Entrada de Contato.'
+            : 'Tag "Sem retorno (disponível para prospecção)" removida.',
+          dataInteracao: new Date(),
+          leadId: id,
+          usuarioId,
+        },
+      })
+    }
+
+    return leadUpdated
+  }, TransactionOptions)
+
+  return mapLeadToResponse(updated)
+}
+
+export const updateLead = async (idParam, body, usuarioIdParam = null) => {
+  const id = parseLeadId(idParam)
+  if (!id) {
+    const error = new Error(ErrorMessages.invalidLeadId)
+    error.statusCode = 400
+    throw error
+  }
+
+  const existing = await prisma.lead.findUnique({
+    where: { id },
+    include: {
+      etapaFunil: true,
+      responsaveis: { select: { id: true } },
+    },
   })
   if (!existing) {
     const error = new Error(ErrorMessages.leadNotFound)
@@ -466,7 +972,8 @@ export const updateLead = async (idParam, body) => {
     throw error
   }
 
-  const { responsaveisIds, ...data } = await buildLeadData(body, id)
+  const { leadData, responsaveisIds, contatos, links } = await buildLeadData(body, existing)
+
   const requestedEtapaFunilId = Number(body.etapaFunilId)
   const etapaFunilId = body.etapaFunilId === undefined
     ? existing.etapaFunilId
@@ -478,7 +985,10 @@ export const updateLead = async (idParam, body) => {
     error.statusCode = 400
     throw error
   }
+
   const etapaAlterada = etapaFunilId !== existing.etapaFunilId
+  let transitionPlan = null
+  let transitionUserId = null
   if (etapaAlterada) {
     const etapa = await prisma.etapaFunil.findUnique({ where: { id: etapaFunilId } })
     if (!etapa) {
@@ -486,36 +996,40 @@ export const updateLead = async (idParam, body) => {
       error.statusCode = 400
       throw error
     }
-    if (etapa.ordem >= 4) {
-      const error = new Error(ErrorMessages.leadEtapaPropostaRequiresNegocio)
-      error.statusCode = 400
-      throw error
-    }
+    transitionPlan = await buildStageTransitionPlan(existing, etapa, body)
+    transitionUserId = await resolveTransitionUsuarioId(existing, body, usuarioIdParam)
   }
 
   const lead = await prisma.$transaction(async (tx) => {
+    await syncLeadContatosAndLinks(tx, id, contatos, links)
+
     if (etapaAlterada) {
+      const historicoMeta = { ...transitionPlan.historicoExtra, usuarioId: transitionUserId }
       if (body.registrarHistoricoEtapa === false) {
-        await corrigirHistoricoEtapaLead(tx, id, etapaFunilId, existing.createdAt)
+        await corrigirHistoricoEtapaLead(tx, id, etapaFunilId, existing.createdAt, historicoMeta)
       } else {
-        await registrarMudancaEtapaLead(tx, id, etapaFunilId)
+        await registrarMudancaEtapaLead(tx, id, etapaFunilId, new Date(), historicoMeta)
       }
     }
 
     await sincronizarResponsaveisLead(tx, id, responsaveisIds)
-    const updated = await tx.lead.update({
+    await tx.lead.update({
       where: { id },
       data: {
-        ...data,
-        ...(etapaAlterada ? { etapaFunilId } : {}),
+        ...leadData,
+        ...(etapaAlterada ? { etapaFunilId, ...transitionPlan.leadUpdate } : {}),
         responsaveis: {
-          set: responsaveisIds.map((id) => ({ id })),
+          set: responsaveisIds.map((respId) => ({ id: respId })),
         },
       },
+    })
+
+    return tx.lead.findUnique({
+      where: { id },
       include: leadIncludeUsuario,
     })
-    return updated
   }, TransactionOptions)
+
   return mapLeadToResponse(lead)
 }
 

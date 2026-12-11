@@ -96,7 +96,7 @@ function AppShell({ currentUser, onLogout, onUpdateUser }) {
     })
   }
 
-  const openViewLead = (leadId, tab = 'negocios', action = null) => {
+  const openViewLead = (leadId, tab = 'overview', action = null) => {
     pushNavigation({
       ...createScreenNavigation('leadDetails'),
       viewingLeadId: leadId,
@@ -116,7 +116,7 @@ function AppShell({ currentUser, onLogout, onUpdateUser }) {
     })
   }
 
-  const openViewNegocio = (negocioId, tab = 'timeline') => {
+  const openViewNegocio = (negocioId, tab = 'overview') => {
     pushNavigation({
       ...createScreenNavigation('negocioDetails'),
       viewingNegocioId: negocioId,
@@ -164,7 +164,7 @@ function AppShell({ currentUser, onLogout, onUpdateUser }) {
       <LeadDetails
         setScreen={setScreen}
         leadId={viewingLeadId}
-        initialTab={activeTab ?? 'negocios'}
+        initialTab={activeTab ?? 'overview'}
         initialAction={leadAction}
         onEditLead={openEditLead}
         onViewNegocio={openViewNegocio}
@@ -210,7 +210,9 @@ function AppShell({ currentUser, onLogout, onUpdateUser }) {
       <NegocioDetails
         setScreen={setScreen}
         negocioId={viewingNegocioId}
-        initialTab={activeTab ?? 'timeline'}
+        initialTab={activeTab ?? 'overview'}
+        onEditNegocio={openEditNegocio}
+        onViewLead={openViewLead}
         currentUser={currentUser}
       />
     ),

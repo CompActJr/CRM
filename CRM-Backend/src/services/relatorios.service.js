@@ -1,5 +1,10 @@
-import { ErrorMessages, NEGOCIO_PERDIDO_INTERACAO_PREFIX } from '../config/constants.js'
+import {
+  ErrorMessages,
+  LEAD_DESQUALIFICADO_INTERACAO_PREFIX,
+  NEGOCIO_PERDIDO_INTERACAO_PREFIX,
+} from '../config/constants.js'
 import prisma from '../lib/prisma.js'
+import { formatCurrencyBr } from '../utils/currency.js'
 import { parseDateInput, parseDateTimeInput } from '../utils/date.js'
 import { buildRelatorioExcelBuffer } from '../utils/relatorioExcel.js'
 import { buildRelatorioPdfBuffer } from '../utils/relatorioPdf.js'
@@ -70,50 +75,466 @@ const getLossPeriodBuckets = (dataInicio, dataFim) => {
   return { agrupamento: 'mes', buckets }
 }
 
-const buildLossStats = (historicoPerdas, filters) => {
+const toRatePercent = (count, total) =>
+  total > 0 ? Number(((count / total) * 100).toFixed(1)) : 0
+
+const formatCanalProspeccaoLabel = (forma, canalMensagem) => {
+  const f = String(forma ?? '').trim()
+  const c = String(canalMensagem ?? '').trim()
+  if (!f) return 'Não informado'
+  return c ? `${f} (${c})` : f
+}
+
+const resolveStageAtTimestamp = (historico = [], fallbackEtapaId, timestamp, etapasPorId) => {
+  const targetMs = timestamp.getTime()
+  const match = [...historico]
+    .filter(
+      (record) =>
+        record.entradaEm.getTime() <= targetMs &&
+        (!record.saidaEm || record.saidaEm.getTime() >= targetMs - 10_000)
+    )
+    .sort((a, b) => b.entradaEm - a.entradaEm)[0]
+
+  const etapa = etapasPorId.get(match?.etapaFunilId ?? fallbackEtapaId)
+  return {
+    etapa: etapa?.nome ?? 'Não identificada',
+    ordem: etapa?.ordem ?? 99,
+  }
+}
+
+const extractMotivoFromDescricao = (descricao, prefix, fallbackMotivo) => {
+  if (typeof descricao === 'string' && descricao.startsWith(prefix)) {
+    const parsed = descricao.slice(prefix.length).trim()
+    if (parsed) return parsed
+  }
+  return fallbackMotivo?.trim() || 'Motivo não informado'
+}
+
+const getTopCounterEntry = (counterMap) => {
+  let topName = null
+  let topCount = 0
+  for (const [name, count] of counterMap.entries()) {
+    if (count > topCount || (count === topCount && topName && name.localeCompare(topName, 'pt-BR') < 0)) {
+      topName = name
+      topCount = count
+    }
+  }
+  return topName ? { nome: topName, quantidade: topCount } : null
+}
+
+const buildLossAndDisqualificationStats = (
+  historicoPerdasNegocio,
+  historicoDesqualificacoesLead,
+  filters,
+  etapasPorId
+) => {
   const { agrupamento, buckets } = getLossPeriodBuckets(filters.dataInicioStr, filters.dataFimStr)
-  const bucketByKey = new Map(buckets.map((bucket) => [bucket.chave, bucket]))
-  const motivosMap = new Map()
-  const ultimaMarcacaoPorNegocio = new Map()
+  const bucketByKey = new Map(
+    buckets.map((bucket) => [
+      bucket.chave,
+      { ...bucket, negocios: 0, leads: 0, quantidade: 0 },
+    ])
+  )
 
-  for (const registro of historicoPerdas) {
+  const ultimaPerdaPorNegocio = new Map()
+  for (const registro of historicoPerdasNegocio) {
     if (registro.negocioId === null || registro.negocioId === undefined) continue
-
-    const marcacaoAtual = ultimaMarcacaoPorNegocio.get(registro.negocioId)
-    if (!marcacaoAtual || registro.dataInteracao >= marcacaoAtual.dataInteracao) {
-      ultimaMarcacaoPorNegocio.set(registro.negocioId, registro)
+    const atual = ultimaPerdaPorNegocio.get(registro.negocioId)
+    if (!atual || registro.dataInteracao >= atual.dataInteracao) {
+      ultimaPerdaPorNegocio.set(registro.negocioId, registro)
     }
   }
 
-  const ultimasPerdas = [...ultimaMarcacaoPorNegocio.values()]
-
-  for (const registro of ultimasPerdas) {
-    const dataKey = getDateKeyInSaoPaulo(registro.dataInteracao)
-    const chave = agrupamento === 'dia' ? dataKey : dataKey.slice(0, 7)
-    const bucket = bucketByKey.get(chave)
-    if (bucket) bucket.quantidade += 1
-
-    const motivo = registro.descricao.startsWith(NEGOCIO_PERDIDO_INTERACAO_PREFIX)
-      ? registro.descricao.slice(NEGOCIO_PERDIDO_INTERACAO_PREFIX.length).trim() || 'Motivo não informado'
-      : 'Motivo não informado'
-    motivosMap.set(motivo, (motivosMap.get(motivo) ?? 0) + 1)
+  const ultimaDesqualificacaoPorLead = new Map()
+  for (const registro of historicoDesqualificacoesLead) {
+    if (registro.leadId === null || registro.leadId === undefined) continue
+    const atual = ultimaDesqualificacaoPorLead.get(registro.leadId)
+    if (!atual || registro.dataInteracao >= atual.dataInteracao) {
+      ultimaDesqualificacaoPorLead.set(registro.leadId, registro)
+    }
   }
 
-  const perdasPorMotivo = [...motivosMap.entries()]
-    .sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0], 'pt-BR'))
-    .map(([motivo, quantidade]) => ({
+  const perdasNegocio = [...ultimaPerdaPorNegocio.values()]
+  const desqualificacoesLead = [...ultimaDesqualificacaoPorLead.values()]
+  const totalPerdasGerais = perdasNegocio.length + desqualificacoesLead.length
+
+  const motivosMap = new Map()
+  const motivosLeadsMap = new Map()
+  const motivosNegociosMap = new Map()
+  const etapasMap = new Map()
+
+  const ensureMotivoEntry = (motivo) => {
+    if (!motivosMap.has(motivo)) {
+      motivosMap.set(motivo, {
+        motivo,
+        leads: 0,
+        negocios: 0,
+        quantidade: 0,
+        etapasCounts: new Map(),
+      })
+    }
+    return motivosMap.get(motivo)
+  }
+
+  const ensureEtapaEntry = (etapa, ordem) => {
+    if (!etapasMap.has(etapa)) {
+      etapasMap.set(etapa, {
+        etapa,
+        ordem,
+        leads: 0,
+        negocios: 0,
+        total: 0,
+        motivosCounts: new Map(),
+      })
+    }
+    return etapasMap.get(etapa)
+  }
+
+  const recordLossEvent = ({ tipo, motivo, etapaInfo, dataInteracao }) => {
+    const dataKey = getDateKeyInSaoPaulo(dataInteracao)
+    const chave = agrupamento === 'dia' ? dataKey : dataKey.slice(0, 7)
+    const bucket = bucketByKey.get(chave)
+    if (bucket) {
+      bucket.quantidade += 1
+      if (tipo === 'lead') bucket.leads += 1
+      else bucket.negocios += 1
+    }
+
+    const motivoEntry = ensureMotivoEntry(motivo)
+    motivoEntry.quantidade += 1
+    if (tipo === 'lead') {
+      motivoEntry.leads += 1
+      motivosLeadsMap.set(motivo, (motivosLeadsMap.get(motivo) ?? 0) + 1)
+    } else {
+      motivoEntry.negocios += 1
+      motivosNegociosMap.set(motivo, (motivosNegociosMap.get(motivo) ?? 0) + 1)
+    }
+    motivoEntry.etapasCounts.set(
+      etapaInfo.etapa,
+      (motivoEntry.etapasCounts.get(etapaInfo.etapa) ?? 0) + 1
+    )
+
+    const etapaEntry = ensureEtapaEntry(etapaInfo.etapa, etapaInfo.ordem)
+    etapaEntry.total += 1
+    if (tipo === 'lead') etapaEntry.leads += 1
+    else etapaEntry.negocios += 1
+    etapaEntry.motivosCounts.set(motivo, (etapaEntry.motivosCounts.get(motivo) ?? 0) + 1)
+  }
+
+  let valorPerdidoEstimado = 0
+  for (const registro of perdasNegocio) {
+    const motivo = extractMotivoFromDescricao(
+      registro.descricao,
+      NEGOCIO_PERDIDO_INTERACAO_PREFIX,
+      registro.negocio?.motivoPerda?.nome
+    )
+    const etapaInfo = resolveStageAtTimestamp(
+      registro.negocio?.historicoEtapas ?? [],
+      registro.negocio?.etapaFunilId,
+      registro.dataInteracao,
+      etapasPorId
+    )
+    valorPerdidoEstimado += Number(registro.negocio?.valorEstimado ?? 0)
+    recordLossEvent({
+      tipo: 'negocio',
       motivo,
-      quantidade,
-      percentual: ultimasPerdas.length > 0
-        ? Number(((quantidade / ultimasPerdas.length) * 100).toFixed(1))
-        : 0,
-    }))
+      etapaInfo,
+      dataInteracao: registro.dataInteracao,
+    })
+  }
+
+  for (const registro of desqualificacoesLead) {
+    const motivo = extractMotivoFromDescricao(
+      registro.descricao,
+      LEAD_DESQUALIFICADO_INTERACAO_PREFIX,
+      registro.lead?.motivoPerda?.nome
+    )
+    const etapaInfo = resolveStageAtTimestamp(
+      registro.lead?.historicoEtapas ?? [],
+      registro.lead?.etapaFunilId,
+      registro.dataInteracao,
+      etapasPorId
+    )
+    recordLossEvent({
+      tipo: 'lead',
+      motivo,
+      etapaInfo,
+      dataInteracao: registro.dataInteracao,
+    })
+  }
+
+  const perdasPorMotivo = [...motivosMap.values()]
+    .sort((a, b) => b.quantidade - a.quantidade || a.motivo.localeCompare(b.motivo, 'pt-BR'))
+    .map((item) => {
+      const topEtapa = getTopCounterEntry(item.etapasCounts)
+      return {
+        motivo: item.motivo,
+        leads: item.leads,
+        negocios: item.negocios,
+        quantidade: item.quantidade,
+        percentual: toRatePercent(item.quantidade, totalPerdasGerais),
+        etapaPrincipal: topEtapa?.nome ?? null,
+      }
+    })
+
+  const porEtapa = [...etapasMap.values()]
+    .sort((a, b) => b.total - a.total || a.ordem - b.ordem)
+    .map((item) => {
+      const topMotivo = getTopCounterEntry(item.motivosCounts)
+      return {
+        etapa: item.etapa,
+        ordem: item.ordem,
+        leads: item.leads,
+        negocios: item.negocios,
+        total: item.total,
+        percentual: toRatePercent(item.total, totalPerdasGerais),
+        principalMotivo: topMotivo?.nome ?? null,
+      }
+    })
+
+  const topMotivoLeads = getTopCounterEntry(motivosLeadsMap)
+  const topMotivoNegocios = getTopCounterEntry(motivosNegociosMap)
+  const topMotivoGeral = perdasPorMotivo[0] ?? null
+  const etapaCritica = porEtapa[0] ?? null
 
   return {
-    perdasNoPeriodo: ultimasPerdas.length,
+    perdasNoPeriodo: perdasNegocio.length,
+    desqualificacoesNoPeriodo: desqualificacoesLead.length,
+    totalPerdasGerais,
     agrupamentoPerdas: agrupamento,
-    perdasPorPeriodo: buckets.map(({ periodo, quantidade }) => ({ periodo, quantidade })),
+    perdasPorPeriodo: [...bucketByKey.values()]
+      .filter((item) => item.quantidade > 0)
+      .map(({ periodo, leads, negocios, quantidade }) => ({
+        periodo,
+        leads,
+        negocios,
+        quantidade,
+      })),
     perdasPorMotivo,
+    analiseDesqualificacoes: {
+      total: totalPerdasGerais,
+      totalLeads: desqualificacoesLead.length,
+      totalNegocios: perdasNegocio.length,
+      percentualLeads: toRatePercent(desqualificacoesLead.length, totalPerdasGerais),
+      percentualNegocios: toRatePercent(perdasNegocio.length, totalPerdasGerais),
+      valorPerdidoEstimado,
+      valorPerdidoEstimadoFormatado: formatCurrencyBr(valorPerdidoEstimado),
+      principalMotivoGeral: topMotivoGeral
+        ? {
+            motivo: topMotivoGeral.motivo,
+            quantidade: topMotivoGeral.quantidade,
+            percentual: topMotivoGeral.percentual,
+          }
+        : null,
+      principalMotivoLeads: topMotivoLeads
+        ? {
+            motivo: topMotivoLeads.nome,
+            quantidade: topMotivoLeads.quantidade,
+            percentual: toRatePercent(topMotivoLeads.quantidade, desqualificacoesLead.length),
+          }
+        : null,
+      principalMotivoNegocios: topMotivoNegocios
+        ? {
+            motivo: topMotivoNegocios.nome,
+            quantidade: topMotivoNegocios.quantidade,
+            percentual: toRatePercent(topMotivoNegocios.quantidade, perdasNegocio.length),
+          }
+        : null,
+      etapaCritica: etapaCritica
+        ? {
+            etapa: etapaCritica.etapa,
+            total: etapaCritica.total,
+            percentual: etapaCritica.percentual,
+            principalMotivo: etapaCritica.principalMotivo,
+          }
+        : null,
+      porEtapa,
+    },
+  }
+}
+
+const evaluateLeadConversionOutcomes = (lead, etapasPosVendaSet) => {
+  const maxStageFromHistory = (lead.historicoEtapas ?? []).reduce(
+    (max, item) => Math.max(max, item.etapaFunil?.ordem ?? 1),
+    1
+  )
+  const currentOrdem = lead.etapaFunil?.ordem ?? 1
+  const negocios = lead.negocios ?? []
+  const viraramNegocio = negocios.length > 0
+  const chegaramDiagnostico =
+    Math.max(currentOrdem, maxStageFromHistory) >= 3 || viraramNegocio
+  const fechado = negocios.some(
+    (negocio) => !negocio.motivoPerdaId && etapasPosVendaSet.has(negocio.etapaFunilId)
+  )
+  const perdidoDesqualificado =
+    lead.status === 'Inativo' ||
+    lead.motivoPerdaId !== null ||
+    (!fechado && viraramNegocio && negocios.every((negocio) => negocio.motivoPerdaId !== null))
+
+  return {
+    chegaramDiagnostico,
+    viraramNegocio,
+    fechado,
+    perdidoDesqualificado,
+  }
+}
+
+const buildConversaoPorOrigem = (leadsPeriodo, etapasPosVendaSet) => {
+  const groups = new Map()
+
+  for (const lead of leadsPeriodo) {
+    const origem = lead.origemMapeamento?.trim() || 'Não informada'
+    if (!groups.has(origem)) {
+      groups.set(origem, {
+        origem,
+        totalLeads: 0,
+        chegaramDiagnostico: 0,
+        viraramNegocio: 0,
+        fechados: 0,
+        perdidosDesqualificados: 0,
+      })
+    }
+    const entry = groups.get(origem)
+    const outcomes = evaluateLeadConversionOutcomes(lead, etapasPosVendaSet)
+    entry.totalLeads += 1
+    if (outcomes.chegaramDiagnostico) entry.chegaramDiagnostico += 1
+    if (outcomes.viraramNegocio) entry.viraramNegocio += 1
+    if (outcomes.fechado) entry.fechados += 1
+    if (outcomes.perdidoDesqualificado) entry.perdidosDesqualificados += 1
+  }
+
+  return [...groups.values()]
+    .map((entry) => ({
+      ...entry,
+      taxaDiagnostico: toRatePercent(entry.chegaramDiagnostico, entry.totalLeads),
+      taxaNegocio: toRatePercent(entry.viraramNegocio, entry.totalLeads),
+      taxaConversao: toRatePercent(entry.fechados, entry.totalLeads),
+    }))
+    .sort(
+      (a, b) =>
+        b.totalLeads - a.totalLeads ||
+        b.taxaConversao - a.taxaConversao ||
+        a.origem.localeCompare(b.origem, 'pt-BR')
+    )
+}
+
+const buildConversaoPorCanalProspeccao = (
+  leadsCanais,
+  filters,
+  entradaStageIds,
+  diagnosticoStageIds,
+  etapasPosVendaSet
+) => {
+  const entradaGroups = new Map()
+  const diagnosticoGroups = new Map()
+
+  const ensureCanalGroup = (map, canal) => {
+    if (!map.has(canal)) {
+      map.set(canal, {
+        canal,
+        total: 0,
+        semRetorno: 0,
+        avancaramDiagnostico: 0,
+        viraramNegocio: 0,
+        fechados: 0,
+        perdidosDesqualificados: 0,
+      })
+    }
+    return map.get(canal)
+  }
+
+  for (const lead of leadsCanais) {
+    const registeredInPeriod =
+      lead.dataCadastro >= filters.dataInicio && lead.dataCadastro <= filters.dataFim
+    const histInPeriod = (lead.historicoEtapas ?? []).filter(
+      (h) => h.entradaEm >= filters.dataInicioPerdas && h.entradaEm <= filters.dataFimPerdas
+    )
+
+    const entrouEmEntradaNoPeriodo =
+      histInPeriod.some((h) => entradaStageIds.has(h.etapaFunilId)) ||
+      (registeredInPeriod && Boolean(lead.formaContatoEntrada))
+
+    const entrouEmDiagnosticoNoPeriodo =
+      histInPeriod.some((h) => diagnosticoStageIds.has(h.etapaFunilId)) ||
+      (registeredInPeriod && Boolean(lead.diagnosticoFormaProspeccao))
+
+    if (!entrouEmEntradaNoPeriodo && !entrouEmDiagnosticoNoPeriodo) continue
+
+    const outcomes = evaluateLeadConversionOutcomes(lead, etapasPosVendaSet)
+
+    if (entrouEmEntradaNoPeriodo) {
+      const ultimaEntradaHistorico = histInPeriod
+        .filter((h) => entradaStageIds.has(h.etapaFunilId) && h.formaContato)
+        .sort((a, b) => b.entradaEm - a.entradaEm)[0]
+
+      const canalEntrada = formatCanalProspeccaoLabel(
+        ultimaEntradaHistorico?.formaContato ?? lead.formaContatoEntrada,
+        ultimaEntradaHistorico?.formaContato
+          ? ultimaEntradaHistorico.canalMensagem
+          : lead.canalMensagemEntrada
+      )
+
+      const entry = ensureCanalGroup(entradaGroups, canalEntrada)
+      entry.total += 1
+      if (lead.semRetornoContato) entry.semRetorno += 1
+      if (outcomes.chegaramDiagnostico) entry.avancaramDiagnostico += 1
+      if (outcomes.viraramNegocio) entry.viraramNegocio += 1
+      if (outcomes.fechado) entry.fechados += 1
+      if (outcomes.perdidoDesqualificado) entry.perdidosDesqualificados += 1
+    }
+
+    if (entrouEmDiagnosticoNoPeriodo) {
+      const ultimaDiagHistorico = histInPeriod
+        .filter((h) => diagnosticoStageIds.has(h.etapaFunilId) && h.formaContato)
+        .sort((a, b) => b.entradaEm - a.entradaEm)[0]
+
+      const canalDiag = formatCanalProspeccaoLabel(
+        ultimaDiagHistorico?.formaContato ?? lead.diagnosticoFormaProspeccao,
+        ultimaDiagHistorico?.formaContato
+          ? ultimaDiagHistorico.canalMensagem
+          : lead.diagnosticoCanalMensagem
+      )
+
+      const entry = ensureCanalGroup(diagnosticoGroups, canalDiag)
+      entry.total += 1
+      if (outcomes.viraramNegocio) entry.viraramNegocio += 1
+      if (outcomes.fechado) entry.fechados += 1
+      if (outcomes.perdidoDesqualificado) {
+        entry.perdidosDesqualificados += 1
+      }
+    }
+  }
+
+  const porEntradaContato = [...entradaGroups.values()]
+    .map((entry) => ({
+      canal: entry.canal,
+      total: entry.total,
+      semRetorno: entry.semRetorno,
+      avancaramDiagnostico: entry.avancaramDiagnostico,
+      taxaDiagnostico: toRatePercent(entry.avancaramDiagnostico, entry.total),
+      viraramNegocio: entry.viraramNegocio,
+      taxaNegocio: toRatePercent(entry.viraramNegocio, entry.total),
+      fechados: entry.fechados,
+      taxaConversao: toRatePercent(entry.fechados, entry.total),
+      perdidosDesqualificados: entry.perdidosDesqualificados,
+    }))
+    .sort((a, b) => b.total - a.total || b.taxaConversao - a.taxaConversao || a.canal.localeCompare(b.canal, 'pt-BR'))
+
+  const porDiagnostico = [...diagnosticoGroups.values()]
+    .map((entry) => ({
+      canal: entry.canal,
+      total: entry.total,
+      viraramNegocio: entry.viraramNegocio,
+      taxaNegocio: toRatePercent(entry.viraramNegocio, entry.total),
+      fechados: entry.fechados,
+      taxaConversao: toRatePercent(entry.fechados, entry.total),
+      perdidosDesqualificados: entry.perdidosDesqualificados,
+    }))
+    .sort((a, b) => b.total - a.total || b.taxaConversao - a.taxaConversao || a.canal.localeCompare(b.canal, 'pt-BR'))
+
+  return {
+    porEntradaContato,
+    porDiagnostico,
   }
 }
 
@@ -248,6 +669,18 @@ const buildInteracoesPerdasWhere = (filters) => ({
   },
 })
 
+const buildInteracoesDesqualificacaoWhere = (filters) => ({
+  tipo: 'Registro',
+  descricao: { startsWith: LEAD_DESQUALIFICADO_INTERACAO_PREFIX },
+  dataInteracao: {
+    gte: filters.dataInicioPerdas,
+    lte: filters.dataFimPerdas,
+  },
+  lead: {
+    is: buildLeadReportFilterWhere(filters),
+  },
+})
+
 const buildCurrentLeadWhere = (filters) => ({
   ...buildLeadAttributeWhere(filters, { includeStatus: false }),
   status: filters.status ?? 'Ativo',
@@ -283,20 +716,101 @@ export const gerarRelatorio = async (query) => {
   const filters = parseRelatorioFilters(query)
   const leadWhere = buildLeadWhere(filters)
   const negocioWhere = buildNegocioWhere(filters)
+  const leadFilterWhere = buildLeadReportFilterWhere(filters)
 
-  const excludedEtapaIds = await getEtapasPosVendaIds()
+  const [excludedEtapaIds, etapas] = await Promise.all([
+    getEtapasPosVendaIds(),
+    prisma.etapaFunil.findMany({
+      select: { id: true, nome: true, ordem: true },
+      orderBy: { ordem: 'asc' },
+    }),
+  ])
+
+  const etapasPorId = new Map(etapas.map((etapa) => [etapa.id, etapa]))
+  const etapasPosVendaSet = new Set(excludedEtapaIds)
+  const entradaStageIds = new Set(etapas.filter((e) => e.ordem === 2).map((e) => e.id))
+  const diagnosticoStageIds = new Set(etapas.filter((e) => e.ordem === 3).map((e) => e.id))
 
   const [
-    leadsNoPeriodo,
+    leadsPeriodoDetalhes,
+    leadsCanaisDetalhes,
     negociosNoPeriodo,
     negociosAbertas,
     negociosFechadas,
     interacoesPerdas,
+    interacoesDesqualificacao,
     analiseGargalos,
     metasResult,
     termometroMej,
   ] = await Promise.all([
-    prisma.lead.count({ where: leadWhere }),
+    prisma.lead.findMany({
+      where: leadWhere,
+      select: {
+        id: true,
+        origemMapeamento: true,
+        status: true,
+        motivoPerdaId: true,
+        etapaFunilId: true,
+        etapaFunil: { select: { ordem: true } },
+        historicoEtapas: {
+          select: { etapaFunil: { select: { ordem: true } } },
+        },
+        negocios: {
+          select: { id: true, etapaFunilId: true, motivoPerdaId: true },
+        },
+      },
+    }),
+    prisma.lead.findMany({
+      where: {
+        AND: [
+          leadFilterWhere,
+          {
+            OR: [
+              {
+                dataCadastro: {
+                  gte: filters.dataInicio,
+                  lte: filters.dataFim,
+                },
+              },
+              {
+                historicoEtapas: {
+                  some: {
+                    etapaFunilId: { in: [...entradaStageIds, ...diagnosticoStageIds] },
+                    entradaEm: { gte: filters.dataInicioPerdas, lte: filters.dataFimPerdas },
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      },
+      select: {
+        id: true,
+        dataCadastro: true,
+        status: true,
+        motivoPerdaId: true,
+        formaContatoEntrada: true,
+        canalMensagemEntrada: true,
+        semRetornoContato: true,
+        diagnosticoFormaProspeccao: true,
+        diagnosticoCanalMensagem: true,
+        etapaFunilId: true,
+        etapaFunil: { select: { ordem: true } },
+        historicoEtapas: {
+          select: {
+            etapaFunilId: true,
+            entradaEm: true,
+            formaContato: true,
+            canalMensagem: true,
+            etapaFunil: { select: { ordem: true } },
+          },
+          orderBy: { entradaEm: 'asc' },
+        },
+        negocios: {
+          select: { id: true, etapaFunilId: true, motivoPerdaId: true },
+        },
+      },
+    }),
     prisma.negocio.findMany({
       where: negocioWhere,
       select: {
@@ -326,6 +840,36 @@ export const gerarRelatorio = async (query) => {
         negocioId: true,
         dataInteracao: true,
         descricao: true,
+        negocio: {
+          select: {
+            valorEstimado: true,
+            etapaFunilId: true,
+            motivoPerda: { select: { nome: true } },
+            historicoEtapas: {
+              select: { etapaFunilId: true, entradaEm: true, saidaEm: true },
+              orderBy: { entradaEm: 'asc' },
+            },
+          },
+        },
+      },
+      orderBy: [{ dataInteracao: 'asc' }, { id: 'asc' }],
+    }),
+    prisma.interacao.findMany({
+      where: buildInteracoesDesqualificacaoWhere(filters),
+      select: {
+        leadId: true,
+        dataInteracao: true,
+        descricao: true,
+        lead: {
+          select: {
+            etapaFunilId: true,
+            motivoPerda: { select: { nome: true } },
+            historicoEtapas: {
+              select: { etapaFunilId: true, entradaEm: true, saidaEm: true },
+              orderBy: { entradaEm: 'asc' },
+            },
+          },
+        },
       },
       orderBy: [{ dataInteracao: 'asc' }, { id: 'asc' }],
     }),
@@ -339,12 +883,26 @@ export const gerarRelatorio = async (query) => {
     filters.incluirTermometro ? getTermometroMej().catch(() => null) : Promise.resolve(null),
   ])
 
+  const leadsNoPeriodo = leadsPeriodoDetalhes.length
   const totalNegocios = negociosNoPeriodo.length
   const taxaConversao =
     totalNegocios > 0 ? Math.round((negociosFechadas / totalNegocios) * 100) : 0
 
   const responsavel = await resolveResponsavelLabel(filters.usuarioId)
-  const lossStats = buildLossStats(interacoesPerdas, filters)
+  const lossStats = buildLossAndDisqualificationStats(
+    interacoesPerdas,
+    interacoesDesqualificacao,
+    filters,
+    etapasPorId
+  )
+  const conversaoPorOrigem = buildConversaoPorOrigem(leadsPeriodoDetalhes, etapasPosVendaSet)
+  const conversaoPorCanalProspeccao = buildConversaoPorCanalProspeccao(
+    leadsCanaisDetalhes,
+    filters,
+    entradaStageIds,
+    diagnosticoStageIds,
+    etapasPosVendaSet
+  )
   const visualizacaoPerdasLabels = {
     tudo: 'Tudo junto',
     apenas_perdas: 'Apenas estatísticas de perdas',
@@ -377,6 +935,8 @@ export const gerarRelatorio = async (query) => {
     oportunidadesFechadas: negociosFechadas,
     taxaConversao,
     ...lossStats,
+    conversaoPorOrigem,
+    conversaoPorCanalProspeccao,
     ...analiseGargalos,
     metas: metasResult,
     termometroMej,

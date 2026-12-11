@@ -62,7 +62,7 @@ const triggerBlobDownload = (blob, filename) => {
   window.URL.revokeObjectURL(url)
 }
 
-const fetchAuthenticatedBlob = async (path, defaultFilename, options = {}) => {
+export const fetchAuthenticatedBlob = async (path, defaultFilename, options = {}) => {
   const response = await fetch(`${ApiConfig.baseUrl}${path}`, {
     credentials: 'include',
     ...options,

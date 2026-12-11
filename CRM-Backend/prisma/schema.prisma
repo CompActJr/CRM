@@ -44,7 +44,26 @@ enum ArquivoEntidade {
   Negocio
   Proposta
   Interacao
+  Contrato
   Geral
+}
+
+enum LeadCanalTipo {
+  Telefone
+  WhatsApp
+  Ambos
+}
+
+enum LeadLinkTipo {
+  Site
+  Instagram
+  Outro
+}
+
+enum ModalidadeProjeto {
+  Presencial
+  Online
+  Hibrido
 }
 
 model Usuario {
@@ -72,12 +91,14 @@ model Usuario {
   updatedAt                   DateTime                      @updatedAt @map("updated_at")
   leadsCriados                Lead[]                        @relation("LeadCriador")
   leads                       Lead[]                        @relation("LeadResponsaveis")
+  leadsSemRetorno             Lead[]                        @relation("LeadSemRetornoPor")
   negocios                    Negocio[]
   interacoes                  Interacao[]
   tarefas                     Tarefa[]
   propostas                   Proposta[]
   historicoResponsavelLead    LeadResponsavelHistorico[]
   historicoResponsavelNegocio NegocioResponsavelHistorico[]
+  historicoEtapasLead         LeadEtapaHistorico[]
   arquivos                    Arquivo[]
 
   @@map("usuario")
@@ -105,6 +126,19 @@ model Cargo {
   @@map("cargo")
 }
 
+model Nicho {
+  id              Int      @id @default(autoincrement())
+  nome            String   @unique @db.VarChar(120)
+  nomeNormalizado String   @unique @map("nome_normalizado") @db.VarChar(120)
+  sinonimos       String[] @default([])
+  ativo           Boolean  @default(true)
+  createdAt       DateTime @default(now()) @map("created_at")
+  updatedAt       DateTime @updatedAt @map("updated_at")
+  leads           Lead[]
+
+  @@map("nicho")
+}
+
 model EtapaFunil {
   id                  Int                     @id @default(autoincrement())
   nome                String                  @unique @db.VarChar(80)
@@ -120,45 +154,121 @@ model EtapaFunil {
 }
 
 model Lead {
-  id                    Int                        @id @default(autoincrement())
-  cnpj                  String?                    @unique @db.VarChar(18)
-  nome                  String                     @db.VarChar(120)
-  email                 String?                    @db.VarChar(180)
-  telefone              String?                    @db.VarChar(30)
-  empresa               String?                    @db.VarChar(120)
-  cidade                String?                    @db.VarChar(80)
-  nicho                 String?                    @db.VarChar(80)
-  observacoes           String?                    @db.Text
-  status                LeadStatus                 @default(Ativo)
-  dataCadastro          DateTime                   @map("data_cadastro") @db.Date
-  usuarioId             Int                        @map("usuario_id")
-  etapaFunilId          Int                        @map("etapa_funil_id")
-  motivoPerdaId         Int?                       @map("motivo_perda_id")
-  createdAt             DateTime                   @default(now()) @map("created_at")
-  updatedAt             DateTime                   @updatedAt @map("updated_at")
-  usuario               Usuario                    @relation("LeadCriador", fields: [usuarioId], references: [id])
-  responsaveis          Usuario[]                  @relation("LeadResponsaveis")
-  etapaFunil            EtapaFunil                 @relation(fields: [etapaFunilId], references: [id])
-  motivoPerda           MotivoPerda?               @relation(fields: [motivoPerdaId], references: [id], onDelete: SetNull)
-  negocios              Negocio[]
-  interacoes            Interacao[]
-  tarefas               Tarefa[]
-  historicoEtapas       LeadEtapaHistorico[]
-  historicoResponsaveis LeadResponsavelHistorico[]
-  arquivos              Arquivo[]
+  id                            Int                        @id @default(autoincrement())
+  cnpj                          String?                    @unique @db.VarChar(18)
+  nome                          String                     @db.VarChar(120)
+  email                         String?                    @db.VarChar(180)
+  telefone                      String?                    @db.VarChar(40)
+  empresa                       String?                    @db.VarChar(120)
+  cidade                        String?                    @db.VarChar(80)
+  estado                        String?                    @db.VarChar(2)
+  origemMapeamento              String?                    @map("origem_mapeamento") @db.VarChar(80)
+  nicho                         String?                    @db.VarChar(120)
+  nichoId                       Int?                       @map("nicho_id")
+  googleMapsUrl                 String?                    @map("google_maps_url") @db.Text
+  anosMercado                   Int?                       @map("anos_mercado")
+  avaliacaoGoogleNota           Decimal?                   @map("avaliacao_google_nota") @db.Decimal(2, 1)
+  avaliacaoGoogleDestaque       String?                    @map("avaliacao_google_destaque") @db.Text
+  horarioFuncionamento          String?                    @map("horario_funcionamento") @db.Text
+  horarioNaoEncontrado          Boolean                    @default(false) @map("horario_nao_encontrado")
+  observacoes                   String?                    @db.Text
+  formaContatoEntrada           String?                    @map("forma_contato_entrada") @db.VarChar(40)
+  canalMensagemEntrada          String?                    @map("canal_mensagem_entrada") @db.VarChar(60)
+  semRetornoContato             Boolean                    @default(false) @map("sem_retorno_contato")
+  semRetornoMarcadoEm           DateTime?                  @map("sem_retorno_marcado_em")
+  semRetornoPorId               Int?                       @map("sem_retorno_por_id")
+  diagnosticoContatosIds        Int[]                      @default([]) @map("diagnostico_contatos_ids")
+  diagnosticoFormaProspeccao    String?                    @map("diagnostico_forma_prospeccao") @db.VarChar(40)
+  diagnosticoCanalMensagem      String?                    @map("diagnostico_canal_mensagem") @db.VarChar(60)
+  diagnosticoContatoConfirmacao String?                    @map("diagnostico_contato_confirmacao") @db.VarChar(120)
+  diagnosticoFormatoConfirmacao String?                    @map("diagnostico_formato_confirmacao") @db.VarChar(30)
+  diagnosticoCenarioEmpresa     String?                    @map("diagnostico_cenario_empresa") @db.Text
+  status                        LeadStatus                 @default(Ativo)
+  dataCadastro                  DateTime                   @map("data_cadastro") @db.Date
+  usuarioId                     Int                        @map("usuario_id")
+  etapaFunilId                  Int                        @map("etapa_funil_id")
+  motivoPerdaId                 Int?                       @map("motivo_perda_id")
+  createdAt                     DateTime                   @default(now()) @map("created_at")
+  updatedAt                     DateTime                   @updatedAt @map("updated_at")
+  usuario                       Usuario                    @relation("LeadCriador", fields: [usuarioId], references: [id])
+  responsaveis                  Usuario[]                  @relation("LeadResponsaveis")
+  semRetornoPor                 Usuario?                   @relation("LeadSemRetornoPor", fields: [semRetornoPorId], references: [id], onDelete: SetNull)
+  nichoRef                      Nicho?                     @relation(fields: [nichoId], references: [id], onDelete: SetNull)
+  etapaFunil                    EtapaFunil                 @relation(fields: [etapaFunilId], references: [id])
+  motivoPerda                   MotivoPerda?               @relation(fields: [motivoPerdaId], references: [id], onDelete: SetNull)
+  contatos                      LeadContato[]
+  links                         LeadLink[]
+  negocios                      Negocio[]
+  interacoes                    Interacao[]
+  tarefas                       Tarefa[]
+  historicoEtapas               LeadEtapaHistorico[]
+  historicoResponsaveis         LeadResponsavelHistorico[]
+  arquivos                      Arquivo[]
 
   @@index([usuarioId])
+  @@index([nichoId])
   @@index([etapaFunilId])
   @@index([motivoPerdaId])
+  @@index([semRetornoContato])
   @@index([dataCadastro])
   @@index([status])
   @@map("lead")
+}
+
+model LeadContato {
+  id        Int                @id @default(autoincrement())
+  leadId    Int                @map("lead_id")
+  nome      String             @db.VarChar(120)
+  cargo     String?            @db.VarChar(100)
+  email     String?            @db.VarChar(180)
+  principal Boolean            @default(false)
+  createdAt DateTime           @default(now()) @map("created_at")
+  updatedAt DateTime           @updatedAt @map("updated_at")
+  lead      Lead               @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  canais    LeadContatoCanal[]
+
+  @@index([leadId])
+  @@map("lead_contato")
+}
+
+model LeadContatoCanal {
+  id            Int           @id @default(autoincrement())
+  leadContatoId Int           @map("lead_contato_id")
+  tipo          LeadCanalTipo @default(WhatsApp)
+  valor         String        @db.VarChar(40)
+  principal     Boolean       @default(false)
+  createdAt     DateTime      @default(now()) @map("created_at")
+  contato       LeadContato   @relation(fields: [leadContatoId], references: [id], onDelete: Cascade)
+
+  @@index([leadContatoId])
+  @@map("lead_contato_canal")
+}
+
+model LeadLink {
+  id        Int          @id @default(autoincrement())
+  leadId    Int          @map("lead_id")
+  tipo      LeadLinkTipo @default(Site)
+  valor     String       @db.VarChar(500)
+  descricao String?      @db.Text
+  createdAt DateTime     @default(now()) @map("created_at")
+  lead      Lead         @relation(fields: [leadId], references: [id], onDelete: Cascade)
+
+  @@index([leadId])
+  @@map("lead_link")
 }
 
 model Negocio {
   id                    Int                           @id @default(autoincrement())
   titulo                String                        @db.VarChar(160)
   valorEstimado         Decimal                       @default(0) @map("valor_estimado") @db.Decimal(12, 2)
+  possivelDataInicio    DateTime?                     @map("possivel_data_inicio") @db.Date
+  faixaInvestimento     String?                       @map("faixa_investimento") @db.VarChar(120)
+  comentariosNegociacao String?                       @map("comentarios_negociacao") @db.Text
+  valorAcordado         Decimal?                      @map("valor_acordado") @db.Decimal(12, 2)
+  macroarea             String?                       @db.VarChar(120)
+  escopoProjeto         String?                       @map("escopo_projeto") @db.Text
+  modalidadeProjeto     ModalidadeProjeto?            @map("modalidade_projeto")
+  perfilLead            String?                       @map("perfil_lead") @db.Text
   motivoPerdaId         Int?                          @map("motivo_perda_id")
   dataCriacao           DateTime                      @default(now()) @map("data_criacao")
   leadId                Int                           @map("lead_id")
@@ -199,14 +309,19 @@ model NegocioEtapaHistorico {
 }
 
 model LeadEtapaHistorico {
-  id           Int        @id @default(autoincrement())
-  leadId       Int        @map("lead_id")
-  etapaFunilId Int        @map("etapa_funil_id")
-  entradaEm    DateTime   @map("entrada_em")
-  saidaEm      DateTime?  @map("saida_em")
-  createdAt    DateTime   @default(now()) @map("created_at")
-  lead         Lead       @relation(fields: [leadId], references: [id], onDelete: Cascade)
-  etapaFunil   EtapaFunil @relation(fields: [etapaFunilId], references: [id])
+  id            Int        @id @default(autoincrement())
+  leadId        Int        @map("lead_id")
+  etapaFunilId  Int        @map("etapa_funil_id")
+  entradaEm     DateTime   @map("entrada_em")
+  saidaEm       DateTime?  @map("saida_em")
+  motivoRetorno String?    @map("motivo_retorno") @db.Text
+  formaContato  String?    @map("forma_contato") @db.VarChar(40)
+  canalMensagem String?    @map("canal_mensagem") @db.VarChar(60)
+  usuarioId     Int?       @map("usuario_id")
+  createdAt     DateTime   @default(now()) @map("created_at")
+  lead          Lead       @relation(fields: [leadId], references: [id], onDelete: Cascade)
+  etapaFunil    EtapaFunil @relation(fields: [etapaFunilId], references: [id])
+  usuario       Usuario?   @relation(fields: [usuarioId], references: [id], onDelete: SetNull)
 
   @@index([leadId])
   @@index([etapaFunilId])
@@ -215,21 +330,21 @@ model LeadEtapaHistorico {
 }
 
 model Proposta {
-  id           Int            @id @default(autoincrement())
-  titulo       String         @db.VarChar(160)
-  valor        Decimal        @default(0) @db.Decimal(12, 2)
-  status       PropostaStatus @default(Rascunho)
-  dataProposta DateTime       @map("data_proposta") @db.Date
-  observacoes  String?        @db.Text
+  id           Int              @id @default(autoincrement())
+  titulo       String           @db.VarChar(160)
+  valor        Decimal          @default(0) @db.Decimal(12, 2)
+  status       PropostaStatus   @default(Rascunho)
+  dataProposta DateTime         @map("data_proposta") @db.Date
+  observacoes  String?          @db.Text
   // Coluna legada ainda presente em bancos implantados; manter mapeada evita perda via db push.
-  anexoPath    String?        @map("anexo_path")
-  anexos       String[]       @default([])
-  negocioId    Int            @map("negocio_id")
-  usuarioId    Int            @map("usuario_id")
-  createdAt    DateTime       @default(now()) @map("created_at")
-  updatedAt    DateTime       @updatedAt @map("updated_at")
-  negocio      Negocio        @relation(fields: [negocioId], references: [id], onDelete: Cascade)
-  usuario      Usuario        @relation(fields: [usuarioId], references: [id])
+  anexoPath    String?          @map("anexo_path")
+  anexos       String[]         @default([])
+  negocioId    Int              @map("negocio_id")
+  usuarioId    Int              @map("usuario_id")
+  createdAt    DateTime         @default(now()) @map("created_at")
+  updatedAt    DateTime         @updatedAt @map("updated_at")
+  negocio      Negocio          @relation(fields: [negocioId], references: [id], onDelete: Cascade)
+  usuario      Usuario          @relation(fields: [usuarioId], references: [id])
   arquivos     Arquivo[]
 
   @@index([negocioId])
