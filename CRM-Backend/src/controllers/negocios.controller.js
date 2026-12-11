@@ -29,7 +29,7 @@ export const getById = async (request, response, next) => {
 
 export const create = async (request, response, next) => {
   try {
-    const negocio = await negociosService.createNegocio(request.body)
+    const negocio = await negociosService.createNegocio(request.body, request.user?.id)
     response.status(201).json(negocio)
   } catch (error) {
     next(error)

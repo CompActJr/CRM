@@ -1,11 +1,15 @@
 import { useEffect, useState, useCallback, useMemo } from 'react'
 import {
+  AlertTriangle,
+  ArrowLeft,
   ArrowRight,
   Check,
   ChevronRight,
   Edit,
+  ExternalLink,
   Plus,
   RotateCcw,
+  Tag,
   Trophy,
   UserX,
 } from 'lucide-react'
@@ -17,21 +21,27 @@ import ModalGanharLead from '../components/negocios/ModalGanharLead'
 import ModalMudancaEtapaFunil from '../components/negocios/ModalMudancaEtapaFunil'
 import ModalMarcarPerdida from '../components/negocios/ModalMarcarPerdida'
 import Header from '../components/layout/Header'
-import { fetchLeadById, mudarEtapaLead } from '../services/leadsService'
+import { LeadVisaoGeral } from '../components/common/VisaoGeralSections'
+import { fetchLeadById, mudarEtapaLead, toggleSemRetornoLead } from '../services/leadsService'
 import { fetchEtapasFunil } from '../services/etapasService'
 import { fetchUsuariosOpcoes } from '../services/usuariosService'
 import { findEtapaPosVenda, isEtapaPerdida, isEtapaProposta, isEtapaVendida } from '../utils/funilDrag'
 
+const normalizeLeadTab = (tab) => {
+  if (!tab || tab === 'contact' || tab === 'notes') return 'overview'
+  return tab
+}
+
 function LeadDetails({
   setScreen,
   leadId,
-  initialTab = 'negocios',
+  initialTab = 'overview',
   initialAction = null,
   onViewNegocio,
   onEditLead,
   currentUser,
 }) {
-  const [activeTab, setActiveTab] = useState(initialTab)
+  const [activeTab, setActiveTab] = useState(() => normalizeLeadTab(initialTab))
   const [lead, setLead] = useState(null)
   const [showCriarNegocio, setShowCriarNegocio] = useState(initialAction === 'criarProposta')
   const [etapaPropostaId, setEtapaPropostaId] = useState(4)
@@ -43,6 +53,7 @@ function LeadDetails({
   const [users, setUsers] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
+  const [stageError, setStageError] = useState('')
 
   const loadLead = useCallback(async () => {
     if (!leadId) {
@@ -51,6 +62,7 @@ function LeadDetails({
     }
     setLoading(true)
     setError('')
+    setStageError('')
     try {
       const data = await fetchLeadById(leadId)
       setLead(data)
@@ -81,7 +93,7 @@ function LeadDetails({
   }, [])
 
   useEffect(() => {
-    setActiveTab(initialTab)
+    setActiveTab(normalizeLeadTab(initialTab))
     if (initialAction === 'criarProposta') {
       setShowCriarNegocio(true)
     }
@@ -103,9 +115,9 @@ function LeadDetails({
   }, [lead, etapas])
 
   const currentOrdem = currentEtapa?.ordem ?? 1
-
   const isLeadInativo = lead?.status === 'Inativo'
   const etapaPosVenda = useMemo(() => findEtapaPosVenda(etapas), [etapas])
+  const etapaMapeamento = useMemo(() => etapas.find((e) => e.ordem === 1) ?? null, [etapas])
 
   const isPosVenda = useMemo(() => {
     if (!lead || isLeadInativo) return false
@@ -128,15 +140,40 @@ function LeadDetails({
     return etapas.find((e) => e.ordem === currentOrdem + 1 && !isEtapaPerdida(e.nome))
   }, [etapas, currentOrdem, isLeadInativo])
 
+  const canMoveToStage = (targetEtapa) => {
+    if (!targetEtapa) return false
+    if (isLeadInativo) return targetEtapa.ordem === 1
+    if (targetEtapa.ordem === currentOrdem) return false
+    if (currentOrdem === 1) return targetEtapa.ordem === 2
+    if (currentOrdem === 2) return targetEtapa.ordem === 1 || targetEtapa.ordem === 3
+    if (currentOrdem === 3) return targetEtapa.ordem === 4
+    return targetEtapa.ordem === 4 && currentOrdem >= 3
+  }
+
   const handleAvancarPara = (targetEtapa) => {
     if (!targetEtapa || !lead) return
+    setStageError('')
     if (targetEtapa.ordem >= 4) {
+      if (currentOrdem < 3) {
+        setStageError('Avance o lead até a etapa de Diagnóstico antes de criar uma proposta/negócio.')
+        return
+      }
       setShowCriarNegocio(true)
+      return
+    }
+    if (!canMoveToStage(targetEtapa)) {
+      if (currentOrdem === 2) {
+        setStageError(
+          'Na etapa Entrada de Contato só é permitido avançar para Diagnóstico, voltar para Mapeamento ou desqualificar.'
+        )
+      }
       return
     }
     setMudancaEtapaModal({
       etapaOrigem: isLeadInativo ? 'Desqualificado' : currentEtapa?.nome || 'Etapa anterior',
       etapaDestino: targetEtapa.nome,
+      etapaOrigemOrdem: isLeadInativo ? 0 : currentOrdem,
+      etapaDestinoOrdem: targetEtapa.ordem,
       etapaFunilId: targetEtapa.id,
     })
   }
@@ -147,17 +184,21 @@ function LeadDetails({
     setMudancaEtapaModal({
       etapaOrigem: 'Desqualificado',
       etapaDestino: primeiraEtapa.nome,
+      etapaOrigemOrdem: 0,
+      etapaDestinoOrdem: primeiraEtapa.ordem,
       etapaFunilId: primeiraEtapa.id,
     })
   }
 
-  const handleConfirmMudancaEtapa = async (interacao, registrarHistoricoEtapa) => {
+  const handleConfirmMudancaEtapa = async (interacao, registrarHistoricoEtapa, extraPayload = {}) => {
     if (!mudancaEtapaModal || !lead) return
     setActionLoading(true)
+    setStageError('')
     try {
       await mudarEtapaLead(lead.id, {
         etapaFunilId: mudancaEtapaModal.etapaFunilId,
         registrarHistoricoEtapa,
+        ...extraPayload,
         interacao: {
           ...interacao,
           ...(currentUser?.id ? { usuarioId: Number(currentUser.id) } : {}),
@@ -167,7 +208,22 @@ function LeadDetails({
       setMudancaEtapaModal(null)
       await loadLead()
     } catch (err) {
-      setError(err.message)
+      setStageError(err.message)
+      throw err
+    } finally {
+      setActionLoading(false)
+    }
+  }
+
+  const handleToggleSemRetorno = async () => {
+    if (!lead || actionLoading) return
+    setActionLoading(true)
+    setStageError('')
+    try {
+      await toggleSemRetornoLead(lead.id, !lead.semRetornoContato)
+      await loadLead()
+    } catch (err) {
+      setStageError(err.message)
     } finally {
       setActionLoading(false)
     }
@@ -179,12 +235,11 @@ function LeadDetails({
   }
 
   const tabs = [
-    { id: 'negocios', label: 'Negocios' },
+    { id: 'overview', label: 'Visão Geral' },
+    { id: 'negocios', label: 'Negócios' },
     { id: 'timeline', label: 'Histórico' },
     { id: 'interacoes', label: 'Interações' },
     { id: 'tarefas', label: 'Tarefas' },
-    { id: 'contact', label: 'Contato' },
-    { id: 'notes', label: 'Observações' },
   ]
 
   if (loading) {
@@ -210,7 +265,7 @@ function LeadDetails({
 
   return (
     <>
-      <Header title="Detalhes do Lead" subtitle="Acompanhe dados comerciais e negócios vinculados" />
+      <Header title="Detalhes da Empresa / Lead" subtitle="Acompanhe dados comerciais, etapas e negócios vinculados" />
 
       <div className="leadActionBar">
         <button
@@ -221,7 +276,7 @@ function LeadDetails({
           style={{ marginLeft: 'auto' }}
         >
           <Edit size={18} />
-          Editar Lead
+          Editar Empresa / Lead
         </button>
       </div>
 
@@ -235,9 +290,7 @@ function LeadDetails({
                 <>
                   <span className="tag danger">Desqualificado</span>
                   {lead.motivoPerda && (
-                    <span style={{ fontSize: '13px', color: '#64748b', fontWeight: 500 }}>
-                      Motivo: {lead.motivoPerda}
-                    </span>
+                    <span className="leadStageSubInfo">Motivo: {lead.motivoPerda}</span>
                   )}
                 </>
               ) : (
@@ -245,6 +298,12 @@ function LeadDetails({
                   <span>{currentEtapa?.nome || lead.etapa}</span>
                   {currentOrdem >= 4 && (
                     <span className="tag ok">Fase de Negócio</span>
+                  )}
+                  {lead.semRetornoContato && (
+                    <span className="tag task">
+                      Sem retorno · Disponível p/ prospecção
+                      {lead.semRetornoPor?.nome ? ` (${lead.semRetornoPor.nome})` : ''}
+                    </span>
                   )}
                 </>
               )}
@@ -264,6 +323,32 @@ function LeadDetails({
               </button>
             ) : (
               <>
+                {currentOrdem === 2 && (
+                  <>
+                    <button
+                      type="button"
+                      className={lead.semRetornoContato ? 'primaryBtn' : 'secondaryBtn'}
+                      onClick={handleToggleSemRetorno}
+                      disabled={actionLoading}
+                      title="Sinaliza para toda a equipe que não houve retorno e pode ser prospectado por outro membro"
+                    >
+                      <Tag size={16} />
+                      {lead.semRetornoContato ? 'Remover tag Sem retorno' : 'Marcar Sem retorno'}
+                    </button>
+                    {etapaMapeamento && (
+                      <button
+                        type="button"
+                        className="secondaryBtn"
+                        onClick={() => handleAvancarPara(etapaMapeamento)}
+                        disabled={actionLoading}
+                      >
+                        <ArrowLeft size={16} />
+                        Voltar para Mapeamento
+                      </button>
+                    )}
+                  </>
+                )}
+
                 {negocioEmProposta && etapaPosVenda && (
                   <button
                     type="button"
@@ -276,7 +361,7 @@ function LeadDetails({
                   </button>
                 )}
 
-                {proximaEtapa ? (
+                {proximaEtapa && (
                   <button
                     type="button"
                     className="primaryBtn"
@@ -288,7 +373,9 @@ function LeadDetails({
                       ? 'Avançar para Proposta (Criar Negócio)'
                       : `Avançar para ${proximaEtapa.nome}`}
                   </button>
-                ) : (
+                )}
+
+                {currentOrdem >= 4 && !proximaEtapa && !isPosVenda && (
                   <button
                     type="button"
                     className="primaryBtn"
@@ -315,12 +402,24 @@ function LeadDetails({
           </div>
         </div>
 
+        {/* Aviso de fluxo de cadência na etapa Entrada de Contato */}
+        {!isLeadInativo && currentOrdem === 2 && (
+          <div className="cadenceAlertBanner" role="status">
+            <AlertTriangle size={18} />
+            <span>
+              Seu processo comercial <strong>{lead.empresa || lead.nome}</strong> está parado a{' '}
+              <strong>{lead.diasNaEtapa ?? 0}</strong> dias: verifique a ação correspondente no fluxo
+              de cadência!
+            </span>
+          </div>
+        )}
+
         {/* Stepper visual com as etapas do funil */}
         <div className="leadStageStepper">
           {leadStages.map((stage, index) => {
             const isCompleted = !isLeadInativo && currentOrdem > stage.ordem
             const isActive = !isLeadInativo && currentOrdem === stage.ordem
-            const isClickable = !actionLoading && (!isActive || isLeadInativo)
+            const isClickable = !actionLoading && canMoveToStage(stage)
 
             let stepClass = 'leadStageStep'
             if (isCompleted) stepClass += ' completed'
@@ -331,11 +430,16 @@ function LeadDetails({
                 <button
                   type="button"
                   className={stepClass}
+                  disabled={!isClickable}
                   onClick={() => isClickable && handleAvancarPara(stage)}
                   title={
-                    stage.ordem >= 4
-                      ? 'Criar proposta comercial / negócio'
-                      : `Mover para ${stage.nome}`
+                    !isClickable
+                      ? isActive
+                        ? 'Etapa atual'
+                        : 'Avance etapa por etapa seguindo as regras do funil'
+                      : stage.ordem >= 4
+                        ? 'Criar proposta comercial / negócio'
+                        : `Mover para ${stage.nome}`
                   }
                 >
                   <span className="leadStageStepNumber">
@@ -350,6 +454,7 @@ function LeadDetails({
             )
           })}
         </div>
+        {stageError && <p className="formError">{stageError}</p>}
       </section>
 
       <div className="leadDetailsLayout">
@@ -360,6 +465,9 @@ function LeadDetails({
             {!isLeadInativo && lead.etapa && (
               <span className="tag info">{lead.etapa}</span>
             )}
+            {lead.semRetornoContato && (
+              <span className="tag task">Sem retorno</span>
+            )}
           </div>
           <div className="leadSummaryList">
             <div>
@@ -367,24 +475,62 @@ function LeadDetails({
               <p>{isLeadInativo ? 'Desqualificado / Perdido' : (lead.etapa || '—')}</p>
             </div>
             <div>
-              <strong>Nome do contato</strong>
+              <strong>Lead principal</strong>
               <p>{lead.nome}</p>
             </div>
             <div>
-              <strong>Email</strong>
-              <p>{lead.email || '—'}</p>
-            </div>
-            <div>
-              <strong>Telefone</strong>
+              <strong>Telefone / WhatsApp</strong>
               <p>{lead.telefone || '—'}</p>
             </div>
             <div>
-              <strong>Cidade</strong>
-              <p>{lead.cidade || '—'}</p>
+              <strong>Cidade / Estado</strong>
+              <p>{lead.cidadeEstado || lead.cidade || '—'}</p>
+            </div>
+            <div>
+              <strong>Origem do mapeamento</strong>
+              <p>{lead.origemMapeamento || '—'}</p>
             </div>
             <div>
               <strong>Nicho</strong>
               <p>{lead.nicho || '—'}</p>
+            </div>
+            <div>
+              <strong>Google Maps</strong>
+              {lead.googleMapsUrl ? (
+                <p>
+                  <a href={lead.googleMapsUrl} target="_blank" rel="noreferrer" className="linkBtn">
+                    Abrir no Maps <ExternalLink size={13} />
+                  </a>
+                </p>
+              ) : (
+                <p>—</p>
+              )}
+            </div>
+            <div>
+              <strong>Avaliação no Google</strong>
+              <p>
+                {lead.avaliacaoGoogleNota !== null && lead.avaliacaoGoogleNota !== undefined
+                  ? `Nota ${lead.avaliacaoGoogleNota}${
+                      lead.avaliacaoGoogleDestaque ? ` — ${lead.avaliacaoGoogleDestaque}` : ''
+                    }`
+                  : lead.avaliacaoGoogleDestaque || '—'}
+              </p>
+            </div>
+            <div>
+              <strong>Anos de mercado</strong>
+              <p>
+                {lead.anosMercado !== null && lead.anosMercado !== undefined
+                  ? `${lead.anosMercado} ano(s)`
+                  : '—'}
+              </p>
+            </div>
+            <div>
+              <strong>Horário de funcionamento</strong>
+              <p>
+                {lead.horarioNaoEncontrado
+                  ? 'Não encontrado'
+                  : lead.horarioFuncionamento || '—'}
+              </p>
             </div>
             <div>
               <strong>Data de cadastro</strong>
@@ -393,21 +539,9 @@ function LeadDetails({
             <div>
               <strong>Responsáveis</strong>
               {lead.responsaveis && lead.responsaveis.length > 0 ? (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px' }}>
+                <div className="leadSummaryTags">
                   {lead.responsaveis.map((resp) => (
-                    <span
-                      key={resp.id}
-                      style={{
-                        background: '#eff6ff',
-                        color: '#1d4ed8',
-                        padding: '2px 8px',
-                        borderRadius: '12px',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        maxWidth: '100%',
-                        wordBreak: 'break-word',
-                      }}
-                    >
+                    <span key={resp.id} className="tag admin">
                       {resp.nome}
                     </span>
                   ))}
@@ -446,18 +580,29 @@ function LeadDetails({
             ))}
           </div>
 
+          {activeTab === 'overview' && (
+            <div className="leadTabContent">
+              <LeadVisaoGeral lead={lead} onViewNegocio={onViewNegocio} />
+            </div>
+          )}
+
           {activeTab === 'negocios' && (
             <div className="leadTabContent">
               <div style={{ display: 'flex', justifyContent: 'flex-end', marginBottom: '16px' }}>
-                <button
-                  type="button"
-                  className="primaryBtn"
-                  onClick={() => setShowCriarNegocio(true)}
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
-                >
-                  <Plus size={16} />
-                  Novo Negócio
-                </button>
+                {currentOrdem >= 3 ? (
+                  <button
+                    type="button"
+                    className="primaryBtn"
+                    onClick={() => setShowCriarNegocio(true)}
+                  >
+                    <Plus size={16} />
+                    Novo Negócio
+                  </button>
+                ) : (
+                  <small className="fieldHelperText">
+                    Negócios só podem ser criados a partir da etapa de Diagnóstico ao avançar para Proposta.
+                  </small>
+                )}
               </div>
               {lead.negocios?.length === 0 ? (
                 <p className="tableMessage">Nenhum negócio vinculado a este lead.</p>
@@ -514,38 +659,6 @@ function LeadDetails({
               initialOpenForm={initialAction === 'criarTarefa'}
             />
           )}
-
-          {activeTab === 'contact' && (
-            <div className="leadTabContent">
-              <div className="tableCard">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Nome</th>
-                      <th>Email</th>
-                      <th>Telefone</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    <tr>
-                      <td>{lead.nome}</td>
-                      <td>{lead.email || '—'}</td>
-                      <td>{lead.telefone || '—'}</td>
-                    </tr>
-                  </tbody>
-                </table>
-              </div>
-            </div>
-          )}
-
-          {activeTab === 'notes' && (
-            <div className="leadTabContent">
-              <label className="inputGroup fullLine">
-                <span>Observações</span>
-                <textarea readOnly value={lead.observacoes || 'Sem observações registradas.'} />
-              </label>
-            </div>
-          )}
         </section>
       </div>
 
@@ -554,6 +667,9 @@ function LeadDetails({
           tituloNegocio={lead.empresa || lead.nome}
           etapaOrigem={mudancaEtapaModal.etapaOrigem}
           etapaDestino={mudancaEtapaModal.etapaDestino}
+          etapaOrigemOrdem={mudancaEtapaModal.etapaOrigemOrdem}
+          etapaDestinoOrdem={mudancaEtapaModal.etapaDestinoOrdem}
+          lead={lead}
           isLead={true}
           allowHistoryCorrection
           onClose={() => setMudancaEtapaModal(null)}

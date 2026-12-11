@@ -32,7 +32,7 @@ export const propostaPdfInclude = {
   negocio: {
     include: {
       lead: {
-        select: { nome: true, empresa: true, email: true, telefone: true, cidade: true },
+        select: { nome: true, empresa: true, email: true, telefone: true, cidade: true, estado: true },
       },
       etapaFunil: { select: { nome: true } },
       responsaveis: { select: { nome: true }, orderBy: { id: 'asc' } },

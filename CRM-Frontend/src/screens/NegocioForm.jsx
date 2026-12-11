@@ -3,6 +3,7 @@ import { Save, X } from 'lucide-react'
 import Field from '../components/common/Field'
 import SearchableSelect from '../components/common/SearchableSelect'
 import Header from '../components/layout/Header'
+import ModalGanharLead from '../components/negocios/ModalGanharLead'
 import ModalMudancaEtapaFunil from '../components/negocios/ModalMudancaEtapaFunil'
 import { useSession } from '../context/SessionContext'
 import { createInteracaoForNegocio } from '../services/interacoesService'
@@ -14,25 +15,29 @@ import {
   updateNegocio,
 } from '../services/negociosService'
 import { fetchUsuariosOpcoes } from '../services/usuariosService'
-import { hasValidValorEstimado, isEtapaPerdida } from '../utils/funilDrag'
 import { formatValorFromAmount, maskValorInput, parseValorInputToAmount } from '../utils/currencyInput'
+import { hasValidValorEstimado, isEtapaPerdida, isEtapaVendida } from '../utils/funilDrag'
 
 const EmptyForm = {
   leadId: '',
   titulo: '',
   responsaveisIds: [],
   valorEstimado: '',
+  possivelDataInicio: '',
+  faixaInvestimento: '',
   etapaFunilId: '',
 }
 
 function NegocioForm({ setScreen, negocioId }) {
   const currentUser = useSession()
   const [form, setForm] = useState(EmptyForm)
+  const [negocioDetalhe, setNegocioDetalhe] = useState(null)
   const [leads, setLeads] = useState([])
   const [usuarios, setUsuarios] = useState([])
   const [etapas, setEtapas] = useState([])
   const [etapaOriginalId, setEtapaOriginalId] = useState('')
   const [mudancaEtapaModal, setMudancaEtapaModal] = useState(null)
+  const [ganharModal, setGanharModal] = useState(null)
   const [pendingPayload, setPendingPayload] = useState(null)
   const [loading, setLoading] = useState(Boolean(negocioId))
   const [saving, setSaving] = useState(false)
@@ -68,6 +73,7 @@ function NegocioForm({ setScreen, negocioId }) {
         }
 
         const negocio = await fetchNegocioById(negocioId)
+        setNegocioDetalhe(negocio)
         const etapaId = String(negocio.etapaFunilId ?? '')
         setEtapaOriginalId(etapaId)
 
@@ -83,6 +89,8 @@ function NegocioForm({ setScreen, negocioId }) {
           titulo: negocio.titulo ?? '',
           responsaveisIds: initialResponsaveis,
           valorEstimado: formatValorFromAmount(negocio.valorEstimado),
+          possivelDataInicio: negocio.possivelDataInicioIso ?? '',
+          faixaInvestimento: negocio.faixaInvestimento ?? '',
           etapaFunilId: etapaId,
         })
       } catch (requestError) {
@@ -105,12 +113,16 @@ function NegocioForm({ setScreen, negocioId }) {
   }
 
   const leadOptions = useMemo(() => {
-    return leads.map((lead) => ({
+    const elegiveis = isEditing
+      ? leads
+      : leads.filter((lead) => lead.status === 'Ativo' && (lead.etapaOrdem ?? 1) >= 3)
+
+    return elegiveis.map((lead) => ({
       value: String(lead.id),
       label: lead.empresa || lead.nome,
-      subtitle: lead.empresa ? lead.nome : lead.email || '',
+      subtitle: lead.empresa ? `${lead.nome} · ${lead.etapa || ''}` : lead.email || '',
     }))
-  }, [leads])
+  }, [leads, isEditing])
 
   const usuarioOptions = useMemo(() => {
     return usuarios.map((usuario) => ({
@@ -120,10 +132,8 @@ function NegocioForm({ setScreen, negocioId }) {
     }))
   }, [usuarios])
 
-  const getEtapaNome = (etapaId) =>
-    etapas.find((etapa) => String(etapa.id) === String(etapaId))?.nome ?? ''
-
-  const etapasDisponiveis = etapas
+  const getEtapaMeta = (etapaId) =>
+    etapas.find((etapa) => String(etapa.id) === String(etapaId)) ?? null
 
   const salvarNegocio = async (payload) => {
     if (isEditing) {
@@ -139,7 +149,7 @@ function NegocioForm({ setScreen, negocioId }) {
     setError('')
 
     if (!form.leadId) {
-      setError('Selecione um lead.')
+      setError('Selecione um lead na etapa de Diagnóstico ou superior.')
       return
     }
 
@@ -161,15 +171,37 @@ function NegocioForm({ setScreen, negocioId }) {
       usuarioId: form.responsaveisIds[0],
       etapaFunilId: Number(form.etapaFunilId),
       valorEstimado,
+      possivelDataInicio: form.possivelDataInicio || null,
+      faixaInvestimento: form.faixaInvestimento.trim() || null,
     }
 
     const etapaAlterada = isEditing && form.etapaFunilId !== etapaOriginalId
 
     if (etapaAlterada) {
+      const origemMeta = getEtapaMeta(etapaOriginalId)
+      const destinoMeta = getEtapaMeta(form.etapaFunilId)
+
+      if (destinoMeta && (isEtapaVendida(destinoMeta.nome) || destinoMeta.ordem === 6)) {
+        setGanharModal({
+          negocio: {
+            ...(negocioDetalhe ?? {}),
+            id: Number(negocioId),
+            titulo: form.titulo,
+            etapa: origemMeta?.nome ?? negocioDetalhe?.etapa,
+            valorEstimado,
+          },
+          etapaDestinoNome: destinoMeta.nome,
+          etapaFunilId: destinoMeta.id,
+        })
+        return
+      }
+
       setPendingPayload(payload)
       setMudancaEtapaModal({
-        etapaOrigem: getEtapaNome(etapaOriginalId),
-        etapaDestino: getEtapaNome(form.etapaFunilId),
+        etapaOrigem: origemMeta?.nome ?? '',
+        etapaDestino: destinoMeta?.nome ?? '',
+        etapaOrigemOrdem: origemMeta?.ordem ?? null,
+        etapaDestinoOrdem: destinoMeta?.ordem ?? null,
       })
       return
     }
@@ -184,12 +216,18 @@ function NegocioForm({ setScreen, negocioId }) {
     }
   }
 
-  const handleMudancaEtapaConfirm = async (interacao, registrarHistoricoEtapa) => {
+  const handleMudancaEtapaConfirm = async (interacao, registrarHistoricoEtapa, extraPayload = {}) => {
     if (!pendingPayload) return
     setSaving(true)
     setError('')
     try {
-      await updateNegocio(negocioId, { ...pendingPayload, registrarHistoricoEtapa })
+      await updateNegocio(negocioId, {
+        ...pendingPayload,
+        ...(extraPayload.comentariosNegociacao !== undefined
+          ? { comentariosNegociacao: extraPayload.comentariosNegociacao }
+          : {}),
+        registrarHistoricoEtapa,
+      })
       await createInteracaoForNegocio(negocioId, {
         ...interacao,
         usuarioId: currentUser?.id,
@@ -226,26 +264,31 @@ function NegocioForm({ setScreen, negocioId }) {
     <>
       <Header
         title={isEditing ? 'Editar Negócio' : 'Cadastro de Negócio'}
-        subtitle="Crie ou edite um negócio"
+        subtitle="Negócios são criados na etapa de Proposta para leads em Diagnóstico ou superior"
       />
       <section className="formPanel">
         <form onSubmit={handleSubmit}>
           <div className="formGrid">
             <SearchableSelect
-              label="Lead"
-              placeholder="Selecione um lead"
+              label="Empresa / Lead"
+              placeholder={
+                leadOptions.length === 0
+                  ? 'Nenhum lead em Diagnóstico disponível'
+                  : 'Selecione um lead'
+              }
               searchPlaceholder="Buscar por empresa ou nome..."
               options={leadOptions}
               value={form.leadId}
               onChange={(nextLeadId) =>
                 setForm((current) => ({ ...current, leadId: nextLeadId }))
               }
+              disabled={isEditing}
               required
             />
             <Field
-              label="Título do negócio"
+              label="Título do negócio *"
               name="titulo"
-              placeholder="Ex: Venda de Consultoria"
+              placeholder="Ex: Negócio - Empresa Exemplo"
               value={form.titulo}
               onChange={handleChange}
               required
@@ -262,8 +305,22 @@ function NegocioForm({ setScreen, negocioId }) {
               multiple
               required
             />
+            <SearchableSelect
+              label="Etapa do funil"
+              placeholder="Selecione uma etapa"
+              searchPlaceholder="Buscar etapa..."
+              options={etapas.map((etapa) => ({
+                value: String(etapa.id),
+                label: etapa.nome,
+              }))}
+              value={form.etapaFunilId}
+              onChange={(nextEtapaId) =>
+                setForm((current) => ({ ...current, etapaFunilId: nextEtapaId }))
+              }
+              required
+            />
             <label className="inputGroup">
-              <span>Valor estimado</span>
+              <span>Valor estimado *</span>
               <input
                 type="text"
                 inputMode="numeric"
@@ -274,22 +331,20 @@ function NegocioForm({ setScreen, negocioId }) {
                 required
               />
             </label>
-
-            <SearchableSelect
-              label="Etapa do funil"
-              placeholder="Selecione uma etapa"
-              searchPlaceholder="Buscar etapa..."
-              options={etapasDisponiveis.map((etapa) => ({
-                value: etapa.id,
-                label: etapa.nome,
-              }))}
-              value={form.etapaFunilId}
-              onChange={(nextEtapaId) =>
-                setForm((current) => ({ ...current, etapaFunilId: nextEtapaId }))
-              }
-              required
+            <Field
+              label="Possível data de início"
+              name="possivelDataInicio"
+              type="date"
+              value={form.possivelDataInicio}
+              onChange={handleChange}
             />
-
+            <Field
+              label="Faixa de investimento"
+              name="faixaInvestimento"
+              placeholder="Ex: R$ 5.000 a R$ 10.000"
+              value={form.faixaInvestimento}
+              onChange={handleChange}
+            />
           </div>
           {error && <p className="formError">{error}</p>}
           <div className="formActions">
@@ -309,9 +364,24 @@ function NegocioForm({ setScreen, negocioId }) {
           tituloNegocio={form.titulo}
           etapaOrigem={mudancaEtapaModal.etapaOrigem}
           etapaDestino={mudancaEtapaModal.etapaDestino}
+          etapaOrigemOrdem={mudancaEtapaModal.etapaOrigemOrdem}
+          etapaDestinoOrdem={mudancaEtapaModal.etapaDestinoOrdem}
           allowHistoryCorrection
           onClose={handleMudancaEtapaClose}
           onConfirm={handleMudancaEtapaConfirm}
+        />
+      )}
+      {ganharModal && (
+        <ModalGanharLead
+          negocio={ganharModal.negocio}
+          etapaDestinoNome={ganharModal.etapaDestinoNome}
+          etapaFunilId={ganharModal.etapaFunilId}
+          currentUser={currentUser}
+          onClose={() => setGanharModal(null)}
+          onSuccess={() => {
+            setGanharModal(null)
+            setScreen('negocios')
+          }}
         />
       )}
     </>

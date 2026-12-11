@@ -5,13 +5,18 @@ export const registrarEntradaEtapaLead = async (
   tx,
   leadId,
   etapaFunilId,
-  entradaEm = new Date()
+  entradaEm = new Date(),
+  meta = {}
 ) => {
   return tx.leadEtapaHistorico.create({
     data: {
       leadId,
       etapaFunilId,
       entradaEm,
+      ...(meta.motivoRetorno ? { motivoRetorno: meta.motivoRetorno } : {}),
+      ...(meta.formaContato ? { formaContato: meta.formaContato } : {}),
+      ...(meta.canalMensagem ? { canalMensagem: meta.canalMensagem } : {}),
+      ...(meta.usuarioId ? { usuarioId: meta.usuarioId } : {}),
     },
   })
 }
@@ -20,7 +25,8 @@ export const registrarMudancaEtapaLead = async (
   tx,
   leadId,
   novaEtapaFunilId,
-  momento = new Date()
+  momento = new Date(),
+  meta = {}
 ) => {
   const etapaAberta = await tx.leadEtapaHistorico.findFirst({
     where: { leadId, saidaEm: null },
@@ -35,16 +41,23 @@ export const registrarMudancaEtapaLead = async (
     })
   }
 
-  await registrarEntradaEtapaLead(tx, leadId, novaEtapaFunilId, momento)
+  await registrarEntradaEtapaLead(tx, leadId, novaEtapaFunilId, momento, meta)
 }
 
-export const corrigirHistoricoEtapaLead = async (tx, leadId, etapaFunilId, dataCriacao) => {
+export const corrigirHistoricoEtapaLead = async (
+  tx,
+  leadId,
+  etapaFunilId,
+  dataCriacao,
+  meta = {}
+) => {
   const dataEntradaAtual = await reescreverHistoricoComoEtapaAtual({
     delegate: tx.leadEtapaHistorico,
     chaveEntidade: 'leadId',
     entidadeId: leadId,
     etapaFunilId,
     dataCriacao,
+    meta,
   })
 
   const negocios = await tx.negocio.findMany({

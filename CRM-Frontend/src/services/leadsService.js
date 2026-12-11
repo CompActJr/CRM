@@ -23,6 +23,14 @@ export const mudarEtapaLead = (id, payload) =>
     body: JSON.stringify(payload),
   })
 
+export const toggleSemRetornoLead = (id, semRetornoContato) =>
+  apiRequest(`/leads/${id}/sem-retorno`, {
+    method: 'PATCH',
+    body: JSON.stringify(
+      semRetornoContato === undefined ? {} : { semRetornoContato }
+    ),
+  })
+
 export const deleteLead = (id) =>
   apiRequest(`/leads/${id}`, {
     method: 'DELETE',

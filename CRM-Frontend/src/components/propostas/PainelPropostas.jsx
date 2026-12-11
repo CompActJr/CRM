@@ -9,24 +9,17 @@ import {
   updateProposta,
 } from '../../services/propostasService'
 import {
+  ACCEPTED_ARQUIVO_EXTENSIONS,
+  MAX_ARQUIVO_BYTES,
   deleteArquivo,
   downloadArquivo,
+  formatFileSize,
   uploadArquivo,
   viewArquivo,
 } from '../../services/arquivosService'
 import { fetchUsuariosOpcoes } from '../../services/usuariosService'
 import { formatValorFromAmount, maskValorInput, parseValorInputToAmount } from '../../utils/currencyInput'
 import { isAdministrador } from '../../utils/userAccess'
-
-const MAX_ARQUIVO_BYTES = 25 * 1024 * 1024
-
-const formatFileSize = (bytes) => {
-  const num = Number(bytes) || 0
-  if (num >= 1024 * 1024) {
-    return `${(num / (1024 * 1024)).toFixed(1)} MB`
-  }
-  return `${Math.max(1, Math.round(num / 1024))} KB`
-}
 
 const PropostaStatusOptions = [
   { value: 'Rascunho', label: 'Rascunho' },
@@ -208,12 +201,17 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
       setError('Selecione um responsável.')
       return
     }
+    const valorNumerico = parseValorInputToAmount(form.valor)
+    if (!Number.isFinite(valorNumerico) || valorNumerico <= 0) {
+      setError('Informe um valor válido maior que zero.')
+      return
+    }
     setSaving(true)
     setError('')
     try {
       const payload = {
         titulo: form.titulo,
-        valor: parseValorInputToAmount(form.valor),
+        valor: valorNumerico,
         status: form.status,
         dataProposta: form.dataProposta,
         usuarioId: Number(form.usuarioId),
@@ -343,13 +341,14 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
           {formTab === 'dados' && (
             <div className="interacaoForm formGrid">
               <label className="inputGroup">
-                <span>Título</span>
+                <span>Título *</span>
                 <input name="titulo" value={form.titulo} onChange={handleChange} required />
               </label>
               <label className="inputGroup">
-                <span>Valor</span>
+                <span>Valor (R$) *</span>
                 <input
                   name="valor"
+                  inputMode="numeric"
                   value={form.valor}
                   onChange={handleValorChange}
                   placeholder="R$ 0,00"
@@ -357,7 +356,7 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
                 />
               </label>
               <label className="inputGroup">
-                <span>Data</span>
+                <span>Data *</span>
                 <input
                   type="date"
                   name="dataProposta"
@@ -367,7 +366,7 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
                 />
               </label>
               <label className="inputGroup">
-                <span>Status</span>
+                <span>Status *</span>
                 <select name="status" value={form.status} onChange={handleChange} required>
                   {PropostaStatusOptions.map((option) => (
                     <option key={option.value} value={option.value}>
@@ -394,7 +393,7 @@ function PainelPropostas({ negocioId, currentUser, onPropostasChange }) {
                   ref={fileInputRef}
                   type="file"
                   multiple
-                  accept=".png,.jpg,.jpeg,.pdf,.txt,.doc,.docx,.xls,.xlsx,.ppt,.pptx"
+                  accept={ACCEPTED_ARQUIVO_EXTENSIONS}
                   onChange={handleFilesChange}
                 />
                 <small>

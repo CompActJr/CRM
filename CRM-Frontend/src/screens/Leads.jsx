@@ -9,6 +9,7 @@ import {
   importLeads,
 } from '../services/leadsService'
 import SearchableSelect, { buildUniqueSelectOptions } from '../components/common/SearchableSelect'
+import { fetchNichos } from '../services/nichosService'
 import { fetchUsuariosOpcoes } from '../services/usuariosService'
 
 const ImportRules = {
@@ -30,6 +31,7 @@ function Leads({ setScreen, onEditLead, onNewLead, onViewLead }) {
     dataFim: '',
     status: '',
     nicho: '',
+    semRetorno: false,
   })
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState('')
@@ -42,6 +44,7 @@ function Leads({ setScreen, onEditLead, onNewLead, onViewLead }) {
   const [importSummary, setImportSummary] = useState(null)
   const [downloadingTemplate, setDownloadingTemplate] = useState(false)
   const [users, setUsers] = useState([])
+  const [nichos, setNichos] = useState([])
   const [leadOptionsSource, setLeadOptionsSource] = useState([])
 
   const loadLeads = useCallback(async () => {
@@ -71,6 +74,7 @@ function Leads({ setScreen, onEditLead, onNewLead, onViewLead }) {
   useEffect(() => {
     loadLeads()
     fetchUsuariosOpcoes().then(setUsers).catch(() => {})
+    fetchNichos().then(setNichos).catch(() => {})
   }, [loadLeads])
 
   const filteredLeads = useMemo(() => {
@@ -80,7 +84,10 @@ function Leads({ setScreen, onEditLead, onNewLead, onViewLead }) {
       (lead) =>
         lead.nome?.toLowerCase().includes(term) ||
         lead.empresa?.toLowerCase().includes(term) ||
-        lead.cidade?.toLowerCase().includes(term)
+        lead.cidade?.toLowerCase().includes(term) ||
+        lead.estado?.toLowerCase().includes(term) ||
+        lead.nicho?.toLowerCase().includes(term) ||
+        (lead.contatos ?? []).some((c) => c.nome?.toLowerCase().includes(term))
     )
   }, [leads, search])
 
@@ -225,18 +232,23 @@ function Leads({ setScreen, onEditLead, onNewLead, onViewLead }) {
                 }
               />
             </label>
-            <label className="inputGroup">
-              <span>Nicho</span>
-              <input
-                value={filters.nicho}
-                onChange={(event) =>
-                  setFilters({
-                    ...filters,
-                    nicho: event.target.value,
-                  })
-                }
-              />
-            </label>
+            <SearchableSelect
+              label="Nicho"
+              placeholder="Todos os nichos"
+              searchPlaceholder="Buscar nicho..."
+              options={nichos.map((item) => ({
+                value: item.nome,
+                label: item.nome,
+                searchText: `${item.nome} ${(item.sinonimos ?? []).join(' ')}`,
+              }))}
+              value={filters.nicho}
+              onChange={(value) =>
+                setFilters({
+                  ...filters,
+                  nicho: value,
+                })
+              }
+            />
             <label className="inputGroup">
               <span>Data Inicio</span>
               <input
@@ -279,6 +291,19 @@ function Leads({ setScreen, onEditLead, onNewLead, onViewLead }) {
               }
               placeholder="Selecione o status"
             />
+            <label className="checkboxLine fullLine">
+              <input
+                type="checkbox"
+                checked={filters.semRetorno}
+                onChange={(event) =>
+                  setFilters({
+                    ...filters,
+                    semRetorno: event.target.checked,
+                  })
+                }
+              />
+              <span>Somente empresas com tag &ldquo;Sem retorno&rdquo; (disponível para prospecção)</span>
+            </label>
             <button onClick={applyFilters} className="primaryBtn fullLine">
               Filtrar
             </button>
@@ -420,6 +445,11 @@ function Leads({ setScreen, onEditLead, onNewLead, onViewLead }) {
                             <span>{lead.nome}</span>
                           )}
                         </div>
+                        {lead.semRetornoContato && (
+                          <span className="tag task" title="Não houve retorno — disponível para prospecção">
+                            Sem retorno
+                          </span>
+                        )}
                         <TarefaPendenteTag
                           count={lead.tarefasPendentes}
                           prazoMaisProximo={lead.prazoMaisProximo}
@@ -429,7 +459,7 @@ function Leads({ setScreen, onEditLead, onNewLead, onViewLead }) {
                     </td>
                     <td>{lead.cnpj}</td>
                     <td>{lead.responsavel}</td>
-                    <td>{lead.cidade}</td>
+                    <td>{lead.cidadeEstado || lead.cidade}</td>
                     <td>{lead.nicho}</td>
                     <td>{lead.dataCadastro}</td>
                     <td>

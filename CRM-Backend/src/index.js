@@ -21,9 +21,11 @@ import dashboardRoutes from './routes/dashboard.routes.js'
 import etapasRoutes from './routes/etapas.routes.js'
 import interacoesRoutes from './routes/interacoes.routes.js'
 import leadsRoutes from './routes/leads.routes.js'
+import localidadesRoutes from './routes/localidades.routes.js'
 import metasRoutes from './routes/metas.routes.js'
 import motivosPerdaRoutes from './routes/motivosPerda.routes.js'
 import negociosRoutes from './routes/negocios.routes.js'
+import nichosRoutes from './routes/nichos.routes.js'
 import propostasRoutes from './routes/propostas.routes.js'
 import relatoriosRoutes from './routes/relatorios.routes.js'
 import resumoDiarioRoutes from './routes/resumoDiario.routes.js'
@@ -82,6 +84,8 @@ app.use('/negocios', requireAuth, negociosRoutes)
 app.use('/etapas-funil', requireAuth, etapasRoutes)
 app.use('/motivos-perda', requireAuth, motivosPerdaRoutes)
 app.use('/cargos', requireAuth, cargosRoutes)
+app.use('/nichos', requireAuth, nichosRoutes)
+app.use('/localidades', requireAuth, localidadesRoutes)
 app.use('/tarefas', requireAuth, tarefasRoutes)
 app.use('/propostas', requireAuth, propostasRoutes)
 app.use('/relatorios', requireAuth, relatoriosRoutes)

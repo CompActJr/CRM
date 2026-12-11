@@ -20,8 +20,10 @@ function ModalCriarNegocioProposta({
       ? [Number(currentUser.id)]
       : []
 
-  const [titulo, setTitulo] = useState(`Negócio - ${lead.empresa || lead.nome}`)
+  const [titulo, setTitulo] = useState(`Negócio - ${lead.empresa || lead.nome || lead.lead}`)
   const [valorEstimado, setValorEstimado] = useState('')
+  const [possivelDataInicio, setPossivelDataInicio] = useState('')
+  const [faixaInvestimento, setFaixaInvestimento] = useState('')
   const [responsaveisIds, setResponsaveisIds] = useState(initialUserIds)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState('')
@@ -32,8 +34,9 @@ function ModalCriarNegocioProposta({
       setError('Informe um título para o negócio.')
       return
     }
-    if (!valorEstimado || !hasValidValorEstimado(parseValorInputToAmount(valorEstimado))) {
-      setError('Informe um valor estimado válido para a proposta.')
+    const parsedValor = parseValorInputToAmount(valorEstimado)
+    if (!valorEstimado || !hasValidValorEstimado(parsedValor)) {
+      setError('Informe um valor estimado válido maior que zero.')
       return
     }
     if (!responsaveisIds || responsaveisIds.length === 0) {
@@ -47,7 +50,9 @@ function ModalCriarNegocioProposta({
       await createNegocio({
         leadId: lead.leadId,
         titulo: titulo.trim(),
-        valorEstimado: parseValorInputToAmount(valorEstimado),
+        valorEstimado: parsedValor,
+        possivelDataInicio: possivelDataInicio || null,
+        faixaInvestimento: faixaInvestimento.trim() || null,
         responsaveisIds,
         etapaFunilId,
       })
@@ -62,11 +67,11 @@ function ModalCriarNegocioProposta({
 
   return (
     <div className="modalOverlay" onClick={onClose}>
-      <div className="modalCard" onClick={(event) => event.stopPropagation()} style={{ maxWidth: '520px' }}>
+      <div className="modalCard modalCardWide" onClick={(event) => event.stopPropagation()}>
         <div className="modalHeader">
-          <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-            <DollarSign size={22} style={{ color: '#0284c7' }} />
-            <h3 style={{ margin: 0 }}>Criar Negócio na Fase de {etapaDestino}</h3>
+          <div className="modalTitleWithIcon">
+            <DollarSign size={22} />
+            <h3>Criar Negócio na Fase de {etapaDestino}</h3>
           </div>
           <button type="button" className="iconBtn" onClick={onClose} aria-label="Fechar">
             <X size={20} />
@@ -74,46 +79,69 @@ function ModalCriarNegocioProposta({
         </div>
 
         <p className="modalHint">
-          O lead <strong>{lead.lead || lead.titulo}</strong> foi qualificado e será promovido para a etapa de <strong>{etapaDestino}</strong> como um negócio ativo com valor financeiro.
+          O lead <strong>{lead.empresa || lead.lead || lead.titulo}</strong> será promovido para a
+          etapa de <strong>{etapaDestino}</strong> como um negócio ativo.
         </p>
 
         <form onSubmit={handleSubmit}>
-          <label className="inputGroup fullLine">
-            <span>Título do negócio</span>
-            <input
-              type="text"
-              value={titulo}
-              onChange={(e) => setTitulo(e.target.value)}
-              required
-              placeholder="Ex.: Negócio - Empresa Exemplo"
-            />
-          </label>
+          <div className="formGrid">
+            <label className="inputGroup fullLine">
+              <span>Título do negócio *</span>
+              <input
+                type="text"
+                value={titulo}
+                onChange={(e) => setTitulo(e.target.value)}
+                required
+                placeholder="Ex.: Negócio - Empresa Exemplo"
+              />
+            </label>
 
-          <label className="inputGroup fullLine">
-            <span>Valor estimado da proposta (R$)</span>
-            <input
-              type="text"
-              inputMode="numeric"
-              value={valorEstimado}
-              onChange={(e) => setValorEstimado(maskValorInput(e.target.value))}
-              required
-              placeholder="R$ 0,00"
-            />
-          </label>
+            <label className="inputGroup">
+              <span>Valor estimado (R$) *</span>
+              <input
+                type="text"
+                inputMode="numeric"
+                value={valorEstimado}
+                onChange={(e) => setValorEstimado(maskValorInput(e.target.value))}
+                required
+                placeholder="R$ 0,00"
+              />
+            </label>
 
-          <div className="inputGroup fullLine">
-            <SearchableSelect
-              label="Responsável principal"
-              placeholder="Selecione o responsável"
-              searchPlaceholder="Buscar responsável..."
-              options={users.map((u) => ({
-                value: u.id,
-                label: u.nome,
-              }))}
-              value={responsaveisIds[0] ?? ''}
-              onChange={(val) => setResponsaveisIds(val ? [Number(val)] : [])}
-              required
-            />
+            <label className="inputGroup">
+              <span>Possível data de início do projeto</span>
+              <input
+                type="date"
+                value={possivelDataInicio}
+                onChange={(e) => setPossivelDataInicio(e.target.value)}
+              />
+            </label>
+
+            <label className="inputGroup fullLine">
+              <span>Faixa de investimento</span>
+              <input
+                type="text"
+                value={faixaInvestimento}
+                onChange={(e) => setFaixaInvestimento(e.target.value)}
+                placeholder="Ex: R$ 5.000 a R$ 10.000"
+              />
+            </label>
+
+            <div className="inputGroup fullLine">
+              <SearchableSelect
+                label="Responsáveis"
+                placeholder="Selecione os responsáveis"
+                searchPlaceholder="Buscar responsável..."
+                options={users.map((u) => ({
+                  value: u.id,
+                  label: u.nome,
+                }))}
+                value={responsaveisIds}
+                onChange={(val) => setResponsaveisIds(val.map(Number))}
+                multiple
+                required
+              />
+            </div>
           </div>
 
           {error && <p className="formError">{error}</p>}
@@ -133,4 +161,3 @@ function ModalCriarNegocioProposta({
 }
 
 export default ModalCriarNegocioProposta
-

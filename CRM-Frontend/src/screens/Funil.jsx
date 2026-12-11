@@ -37,6 +37,7 @@ import {
   isTituloGenerico,
 } from '../utils/funilDrag'
 import SearchableSelect, { buildUniqueSelectOptions } from '../components/common/SearchableSelect'
+import { fetchNichos } from '../services/nichosService'
 import { fetchUsuariosOpcoes } from '../services/usuariosService'
 
 const etapasSemTempoMedio = new Set(['Fechado', 'Pós Venda', 'Pos Venda', 'Pós-Venda', 'Ganho', 'Vendido'])
@@ -80,10 +81,15 @@ function FunilOverlayCard({ negocio, isMinimized = false }) {
       )}
 
       {isLead && (
-        <div style={{ marginBottom: '6px' }}>
+        <div className="funilCardBadgesRow">
           <span className="tag admin" style={{ fontSize: '11px', padding: '2px 8px' }}>
             Lead
           </span>
+          {negocio.semRetornoContato && (
+            <span className="tag task" style={{ fontSize: '11px', padding: '2px 8px' }}>
+              Sem retorno
+            </span>
+          )}
         </div>
       )}
 
@@ -178,6 +184,8 @@ function Funil({
     nome: '',
     cnpj: '',
     empresa: '',
+    nicho: '',
+    semRetorno: false,
     temperatura: '',
     usuarioId: ''
   })
@@ -192,6 +200,7 @@ function Funil({
   const [ganharModal, setGanharModal] = useState(null)
   const [perdaModal, setPerdaModal] = useState(null)
   const [users, setUsers] = useState([])
+  const [nichos, setNichos] = useState([])
   const [leadOptionsSource, setLeadOptionsSource] = useState([])
 
   const sensors = useSensors(
@@ -224,6 +233,7 @@ function Funil({
 
   useEffect(() => {
     fetchUsuariosOpcoes().then(setUsers).catch(() => {})
+    fetchNichos().then(setNichos).catch(() => {})
     fetchLeads().then(setLeadOptionsSource).catch(() => {})
   }, [])
 
@@ -291,6 +301,8 @@ function Funil({
         negocio,
         etapaOrigem,
         etapaDestino,
+        etapaOrigemOrdem: etapaOrdemPorNome[etapaOrigem] ?? null,
+        etapaDestinoOrdem: etapaOrdemPorNome[etapaDestino] ?? null,
         etapaFunilId,
       })
     },
@@ -349,6 +361,11 @@ function Funil({
     // Negócios só podem existir a partir da fase de Proposta (ordem >= 4)
     if (card?.tipoCard === 'negocio' && ordemDestino < 4) {
       return false
+    }
+
+    // Retorno permitido de Entrada de Contato (2) para Mapeamento (1) mediante motivo
+    if (card?.tipoCard === 'lead' && ordemOrigem === 2 && ordemDestino === 1) {
+      return true
     }
 
     // Conversão antecipada: de Proposta (4) direto para Pós Venda / Fechado (6)
@@ -420,9 +437,9 @@ function Funil({
       return
     }
 
-    // Se o card for um NEGÓCIO:
+    // Se o card for um NEGÓCIO indo para Pós Venda (de Proposta ou Negociação):
     if (
-      isEtapaProposta(etapaOrigem, ordemOrigem) &&
+      (isEtapaProposta(etapaOrigem, ordemOrigem) || ordemOrigem === 5) &&
       (isEtapaVendida(etapaDestino) || ordemDestino === 6)
     ) {
       setGanharModal({
@@ -543,6 +560,35 @@ function Funil({
             }
             placeholder="Selecione o responsável"
           />
+          <SearchableSelect
+            label="Nicho"
+            options={nichos.map((item) => ({
+              value: item.nome,
+              label: item.nome,
+              searchText: `${item.nome} ${(item.sinonimos ?? []).join(' ')}`,
+            }))}
+            value={filters.nicho}
+            onChange={(value) =>
+              setFilters({
+                ...filters,
+                nicho: value,
+              })
+            }
+            placeholder="Todos os nichos"
+          />
+          <label className="checkboxLine fullLine">
+            <input
+              type="checkbox"
+              checked={filters.semRetorno}
+              onChange={(event) =>
+                setFilters({
+                  ...filters,
+                  semRetorno: event.target.checked,
+                })
+              }
+            />
+            <span>Somente leads com tag &ldquo;Sem retorno&rdquo; (disponível para prospecção)</span>
+          </label>
           <button onClick={applyFilters} className="primaryBtn fullLine">
             Filtrar
           </button>
@@ -637,14 +683,18 @@ function Funil({
           tituloNegocio={mudancaEtapaModal.negocio.titulo}
           etapaOrigem={mudancaEtapaModal.etapaOrigem}
           etapaDestino={mudancaEtapaModal.etapaDestino}
+          etapaOrigemOrdem={mudancaEtapaModal.etapaOrigemOrdem}
+          etapaDestinoOrdem={mudancaEtapaModal.etapaDestinoOrdem}
+          lead={mudancaEtapaModal.negocio.tipoCard === 'lead' ? mudancaEtapaModal.negocio : null}
           isLead={mudancaEtapaModal.negocio.tipoCard === 'lead'}
           onClose={() => setMudancaEtapaModal(null)}
-          onConfirm={async (interacao, registrarHistoricoEtapa) => {
+          onConfirm={async (interacao, registrarHistoricoEtapa, extraPayload = {}) => {
             const { negocio, etapaFunilId } = mudancaEtapaModal
             if (negocio.tipoCard === 'lead') {
               await mudarEtapaLead(negocio.leadId, {
                 etapaFunilId,
                 registrarHistoricoEtapa,
+                ...extraPayload,
                 interacao,
               })
             } else {
@@ -652,6 +702,9 @@ function Funil({
                 negocio.id,
                 {
                   ...buildUpdatePayload(negocio, etapaFunilId),
+                  ...(extraPayload.comentariosNegociacao !== undefined
+                    ? { comentariosNegociacao: extraPayload.comentariosNegociacao }
+                    : {}),
                   registrarHistoricoEtapa,
                 }
               )

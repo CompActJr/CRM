@@ -135,7 +135,14 @@ const resolveEntityRelation = async (body = {}) => {
     throw error
   }
 
+  const requestedEntidadeTipo = String(body.entidadeTipo ?? '').trim()
+
   if (active.length === 0) {
+    if (requestedEntidadeTipo === 'Contrato') {
+      const error = new Error('Vincule o contrato a um negócio válido.')
+      error.statusCode = 400
+      throw error
+    }
     return {
       entidadeTipo: 'Geral',
       leadId: null,
@@ -153,8 +160,19 @@ const resolveEntityRelation = async (body = {}) => {
     throw error
   }
 
+  if (requestedEntidadeTipo === 'Contrato' && target.key !== 'negocioId') {
+    const error = new Error('Arquivos de contrato devem estar vinculados diretamente a um negócio.')
+    error.statusCode = 400
+    throw error
+  }
+
+  const resolvedEntidadeTipo =
+    requestedEntidadeTipo === 'Contrato' && target.key === 'negocioId'
+      ? 'Contrato'
+      : target.tipo
+
   return {
-    entidadeTipo: target.tipo,
+    entidadeTipo: resolvedEntidadeTipo,
     leadId: target.key === 'leadId' ? target.id : null,
     negocioId: target.key === 'negocioId' ? target.id : null,
     propostaId: target.key === 'propostaId' ? target.id : null,
@@ -162,7 +180,16 @@ const resolveEntityRelation = async (body = {}) => {
   }
 }
 
-const mapArquivoToResponse = (arquivo) => ({
+const VALID_ENTIDADE_TIPOS = new Set([
+  'Lead',
+  'Negocio',
+  'Proposta',
+  'Interacao',
+  'Contrato',
+  'Geral',
+])
+
+export const mapArquivoToResponse = (arquivo) => ({
   id: arquivo.id,
   nomeOriginal: arquivo.nomeOriginal,
   mimeType: arquivo.mimeType,
@@ -186,7 +213,13 @@ export const listArquivos = async (query = {}) => {
   const where = {}
 
   if (query.entidadeTipo) {
-    where.entidadeTipo = String(query.entidadeTipo)
+    const entidadeTipo = String(query.entidadeTipo).trim()
+    if (!VALID_ENTIDADE_TIPOS.has(entidadeTipo)) {
+      const error = new Error(ErrorMessages.arquivoEntidadeInvalid)
+      error.statusCode = 400
+      throw error
+    }
+    where.entidadeTipo = entidadeTipo
   }
 
   for (const field of ['leadId', 'negocioId', 'propostaId', 'interacaoId']) {

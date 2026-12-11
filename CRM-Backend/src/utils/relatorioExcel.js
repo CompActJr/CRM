@@ -62,6 +62,64 @@ const mergeAndStyleRow = (sheet, rowNumber, fromCol, toCol, value, style) => {
   })
 }
 
+const appendExcelAnalyticsSection = (sheet, startRow, { title, headers, rows }) => {
+  const totalCols = headers.length
+  let rowCursor = startRow
+
+  mergeAndStyleRow(sheet, rowCursor, 1, totalCols, title, (cell) => {
+    cell.font = { name: Styles.fontName, bold: true, size: 12, color: { argb: Styles.sectionFont } }
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.sectionFill } }
+    cell.alignment = { horizontal: 'left', vertical: 'middle' }
+  })
+  sheet.getRow(rowCursor).height = 24
+  rowCursor += 1
+
+  const headerRow = sheet.getRow(rowCursor)
+  headers.forEach((h, idx) => {
+    headerRow.getCell(idx + 1).value = h
+  })
+  forEachCellInRange(sheet, rowCursor, 1, totalCols, (cell) => {
+    cell.font = { name: Styles.fontName, bold: true, size: 10, color: { argb: Styles.sectionFont } }
+    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.headerFill } }
+    cell.alignment = { horizontal: 'center', vertical: 'middle', wrapText: true }
+    applyBorder(cell)
+  })
+  headerRow.height = 26
+  rowCursor += 1
+
+  if (rows.length === 0) {
+    mergeAndStyleRow(sheet, rowCursor, 1, totalCols, 'Nenhum dado disponível no período selecionado.', (cell) => {
+      cell.font = { name: Styles.fontName, size: 10, color: { argb: Styles.sectionFont } }
+      cell.alignment = { horizontal: 'left', vertical: 'middle' }
+      applyBorder(cell)
+    })
+    return rowCursor + 2
+  }
+
+  rows.forEach((values, index) => {
+    const row = sheet.getRow(rowCursor)
+    values.forEach((val, idx) => {
+      row.getCell(idx + 1).value = val ?? '—'
+    })
+    forEachCellInRange(sheet, rowCursor, 1, totalCols, (cell, col) => {
+      cell.font = { name: Styles.fontName, size: 10, color: { argb: Styles.sectionFont } }
+      if (index % 2 === 0) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.zebraFill } }
+      }
+      cell.alignment = {
+        horizontal: col === 1 ? 'left' : 'center',
+        vertical: 'middle',
+        wrapText: col === 1,
+      }
+      applyBorder(cell)
+    })
+    row.height = 22
+    rowCursor += 1
+  })
+
+  return rowCursor + 1
+}
+
 export const buildRelatorioExcelBuffer = async (relatorio) => {
   const visualizacaoPerdas = relatorio.visualizacaoPerdas ?? 'tudo'
   const mostrarEstatisticasComerciais = visualizacaoPerdas !== 'apenas_perdas'
@@ -176,7 +234,13 @@ export const buildRelatorioExcelBuffer = async (relatorio) => {
           ['Taxa de conversão', `${relatorio.taxaConversao}%`],
         ]
       : []),
-    ...(mostrarEstatisticasPerdas ? [['Negócios perdidos no período', relatorio.perdasNoPeriodo]] : []),
+    ...(mostrarEstatisticasPerdas
+      ? [
+          ['Negócios perdidos no período', relatorio.perdasNoPeriodo ?? 0],
+          ['Leads desqualificados no período', relatorio.desqualificacoesNoPeriodo ?? 0],
+          ['Total de perdas e desqualificações', relatorio.totalPerdasGerais ?? relatorio.perdasNoPeriodo ?? 0],
+        ]
+      : []),
   ]
 
   indicadores.forEach(([label, value], index) => {
@@ -211,33 +275,43 @@ export const buildRelatorioExcelBuffer = async (relatorio) => {
     })
     currentRow += 1
 
-    const perdasHeader = sheet.getRow(currentRow)
-    perdasHeader.getCell(1).value = relatorio.agrupamentoPerdas === 'dia' ? 'Dia' : 'Mês'
-    perdasHeader.getCell(2).value = 'Quantidade de perdas'
-    sheet.mergeCells(currentRow, 2, currentRow, 3)
-    forEachCellInRange(sheet, currentRow, 1, 3, (cell) => {
-      cell.font = { name: Styles.fontName, bold: true, size: 11, color: { argb: Styles.sectionFont } }
-      cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.headerFill } }
-      cell.alignment = { horizontal: 'center', vertical: 'middle' }
-      applyBorder(cell)
-    })
-    currentRow += 1
-
-    ;(relatorio.perdasPorPeriodo ?? []).forEach((item, index) => {
-      const row = sheet.getRow(currentRow)
-      row.getCell(1).value = item.periodo
-      row.getCell(2).value = item.quantidade
-      sheet.mergeCells(currentRow, 2, currentRow, 3)
-      forEachCellInRange(sheet, currentRow, 1, 3, (cell, col) => {
-        cell.font = { name: Styles.fontName, size: 11, color: { argb: Styles.sectionFont } }
-        if (index % 2 === 0) {
-          cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.zebraFill } }
-        }
-        cell.alignment = { horizontal: col === 1 ? 'left' : 'center', vertical: 'middle' }
+    const perdasPeriodoList = (relatorio.perdasPorPeriodo ?? []).filter((item) => item.quantidade > 0)
+    if (perdasPeriodoList.length === 0) {
+      mergeAndStyleRow(sheet, currentRow, 1, 3, 'Nenhuma perda ou desqualificação no período selecionado.', (cell) => {
+        cell.font = { name: Styles.fontName, size: 10, color: { argb: Styles.sectionFont } }
+        cell.alignment = { horizontal: 'left', vertical: 'middle' }
         applyBorder(cell)
       })
       currentRow += 1
-    })
+    } else {
+      const perdasHeader = sheet.getRow(currentRow)
+      perdasHeader.getCell(1).value = relatorio.agrupamentoPerdas === 'dia' ? 'Dia' : 'Mês'
+      perdasHeader.getCell(2).value = 'Total (Leads / Negócios)'
+      sheet.mergeCells(currentRow, 2, currentRow, 3)
+      forEachCellInRange(sheet, currentRow, 1, 3, (cell) => {
+        cell.font = { name: Styles.fontName, bold: true, size: 11, color: { argb: Styles.sectionFont } }
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.headerFill } }
+        cell.alignment = { horizontal: 'center', vertical: 'middle' }
+        applyBorder(cell)
+      })
+      currentRow += 1
+
+      perdasPeriodoList.forEach((item, index) => {
+        const row = sheet.getRow(currentRow)
+        row.getCell(1).value = item.periodo
+        row.getCell(2).value = `${item.quantidade} (${item.leads ?? 0} leads / ${item.negocios ?? item.quantidade} negócios)`
+        sheet.mergeCells(currentRow, 2, currentRow, 3)
+        forEachCellInRange(sheet, currentRow, 1, 3, (cell, col) => {
+          cell.font = { name: Styles.fontName, size: 11, color: { argb: Styles.sectionFont } }
+          if (index % 2 === 0) {
+            cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.zebraFill } }
+          }
+          cell.alignment = { horizontal: col === 1 ? 'left' : 'center', vertical: 'middle' }
+          applyBorder(cell)
+        })
+        currentRow += 1
+      })
+    }
 
     currentRow += 1
     mergeAndStyleRow(sheet, currentRow, 1, 3, 'Perdas por motivo', (cell) => {
@@ -465,6 +539,201 @@ export const buildRelatorioExcelBuffer = async (relatorio) => {
     fitToPage: true,
     fitToWidth: 1,
     orientation: 'portrait',
+  }
+
+  if (mostrarEstatisticasPerdas) {
+    const analise = relatorio.analiseDesqualificacoes ?? {}
+    const perdasSheet = workbook.addWorksheet('Desqualificações e perdas', {
+      views: [{ showGridLines: false, state: 'frozen', ySplit: 2 }],
+      properties: { defaultRowHeight: 22 },
+    })
+    perdasSheet.columns = [
+      { width: 34 },
+      { width: 16 },
+      { width: 16 },
+      { width: 14 },
+      { width: 14 },
+      { width: 28 },
+    ]
+    perdasSheet.properties.tabColor = { argb: 'FFDC2626' }
+    mergeAndStyleRow(
+      perdasSheet,
+      1,
+      1,
+      6,
+      'CRM CompAct.Jr — Análise de Desqualificações e Perdas',
+      (cell) => {
+        cell.font = { name: Styles.fontName, bold: true, size: 16, color: { argb: Styles.titleFont } }
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.titleFill } }
+        cell.alignment = { horizontal: 'center', vertical: 'middle' }
+      }
+    )
+    perdasSheet.getRow(1).height = 34
+
+    let pRow = 3
+    pRow = appendExcelAnalyticsSection(perdasSheet, pRow, {
+      title: 'Resumo analítico',
+      headers: ['Indicador', 'Detalhe', 'Quantidade', '%', 'Etapa / Info', 'Observação'],
+      rows: [
+        [
+          'Total de perdas e desqualificações',
+          `${analise.totalLeads ?? 0} leads · ${analise.totalNegocios ?? 0} negócios`,
+          analise.total ?? 0,
+          '100%',
+          analise.valorPerdidoEstimadoFormatado ?? 'R$ 0,00',
+          'Valor estimado perdido em negócios',
+        ],
+        [
+          'Principal motivo (Leads)',
+          analise.principalMotivoLeads?.motivo ?? '—',
+          analise.principalMotivoLeads?.quantidade ?? 0,
+          analise.principalMotivoLeads ? `${analise.principalMotivoLeads.percentual}%` : '—',
+          'Desqualificações no funil',
+          'Baseado no total de leads desqualificados',
+        ],
+        [
+          'Principal motivo (Negócios)',
+          analise.principalMotivoNegocios?.motivo ?? '—',
+          analise.principalMotivoNegocios?.quantidade ?? 0,
+          analise.principalMotivoNegocios ? `${analise.principalMotivoNegocios.percentual}%` : '—',
+          'Negócios perdidos',
+          'Baseado no total de negócios perdidos',
+        ],
+        [
+          'Etapa crítica',
+          analise.etapaCritica?.etapa ?? '—',
+          analise.etapaCritica?.total ?? 0,
+          analise.etapaCritica ? `${analise.etapaCritica.percentual}%` : '—',
+          analise.etapaCritica?.principalMotivo ?? '—',
+          'Etapa com maior volume de saídas',
+        ],
+      ],
+    })
+
+    pRow = appendExcelAnalyticsSection(perdasSheet, pRow, {
+      title: 'Distribuição por etapa no momento da perda/desqualificação',
+      headers: ['Etapa', 'Leads desqualif.', 'Negócios perdidos', 'Total', 'Percentual', 'Principal motivo'],
+      rows: (analise.porEtapa ?? []).map((item) => [
+        item.etapa,
+        item.leads,
+        item.negocios,
+        item.total,
+        `${item.percentual}%`,
+        item.principalMotivo ?? '—',
+      ]),
+    })
+
+    appendExcelAnalyticsSection(perdasSheet, pRow, {
+      title: 'Motivos unificados (Leads e Negócios)',
+      headers: ['Motivo', 'Leads desqualif.', 'Negócios perdidos', 'Total', 'Percentual', 'Etapa mais frequente'],
+      rows: (relatorio.perdasPorMotivo ?? []).map((item) => [
+        item.motivo,
+        item.leads ?? 0,
+        item.negocios ?? item.quantidade,
+        item.quantidade,
+        `${item.percentual}%`,
+        item.etapaPrincipal ?? '—',
+      ]),
+    })
+    perdasSheet.pageSetup = { fitToPage: true, fitToWidth: 1, orientation: 'landscape' }
+  }
+
+  if (mostrarEstatisticasComerciais) {
+    const convSheet = workbook.addWorksheet('Origem e Prospecção', {
+      views: [{ showGridLines: false, state: 'frozen', ySplit: 2 }],
+      properties: { defaultRowHeight: 22 },
+    })
+    convSheet.columns = [
+      { width: 32 },
+      { width: 14 },
+      { width: 16 },
+      { width: 18 },
+      { width: 18 },
+      { width: 18 },
+      { width: 18 },
+    ]
+    convSheet.properties.tabColor = { argb: 'FF0284C7' }
+    mergeAndStyleRow(
+      convSheet,
+      1,
+      1,
+      7,
+      'CRM CompAct.Jr — Conversão por Origem e Canal de Prospecção',
+      (cell) => {
+        cell.font = { name: Styles.fontName, bold: true, size: 16, color: { argb: Styles.titleFont } }
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: Styles.titleFill } }
+        cell.alignment = { horizontal: 'center', vertical: 'middle' }
+      }
+    )
+    convSheet.getRow(1).height = 34
+
+    let cRow = 3
+    cRow = appendExcelAnalyticsSection(convSheet, cRow, {
+      title: 'Conversão por origem do mapeamento',
+      headers: [
+        'Origem',
+        'Leads',
+        'Diagnóstico',
+        'Viraram Negócio',
+        'Fechados (Pós Venda)',
+        'Taxa de conversão',
+        'Perd./Desqualif.',
+      ],
+      rows: (relatorio.conversaoPorOrigem ?? []).map((item) => [
+        item.origem,
+        item.totalLeads,
+        `${item.chegaramDiagnostico} (${item.taxaDiagnostico}%)`,
+        `${item.viraramNegocio} (${item.taxaNegocio}%)`,
+        item.fechados,
+        `${item.taxaConversao}%`,
+        item.perdidosDesqualificados,
+      ]),
+    })
+
+    cRow = appendExcelAnalyticsSection(convSheet, cRow, {
+      title: 'Conversão por canal — Entrada de Contato',
+      headers: [
+        'Canal / Forma de contato',
+        'Abordados',
+        'Sem retorno',
+        'Diagnóstico',
+        'Viraram Negócio',
+        'Fechados',
+        'Perd./Desqualif.',
+      ],
+      rows: (relatorio.conversaoPorCanalProspeccao?.porEntradaContato ?? []).map((item) => [
+        item.canal,
+        item.total,
+        item.semRetorno,
+        `${item.avancaramDiagnostico} (${item.taxaDiagnostico}%)`,
+        `${item.viraramNegocio} (${item.taxaNegocio}%)`,
+        `${item.fechados} (${item.taxaConversao}%)`,
+        item.perdidosDesqualificados,
+      ]),
+    })
+
+    appendExcelAnalyticsSection(convSheet, cRow, {
+      title: 'Conversão por canal — Prospecção no Diagnóstico',
+      headers: [
+        'Canal / Forma de prospecção',
+        'Diagnósticos',
+        'Viraram Negócio',
+        'Fechados (Pós Venda)',
+        'Taxa de conversão',
+        'Perd./Desqualif.',
+        'Observação',
+      ],
+      rows: (relatorio.conversaoPorCanalProspeccao?.porDiagnostico ?? []).map((item) => [
+        item.canal,
+        item.total,
+        `${item.viraramNegocio} (${item.taxaNegocio}%)`,
+        item.fechados,
+        `${item.taxaConversao}%`,
+        item.perdidosDesqualificados,
+        'Base: diagnósticos no período',
+      ]),
+    })
+    convSheet.pageSetup = { fitToPage: true, fitToWidth: 1, orientation: 'landscape' }
   }
 
   if (mostrarEstatisticasComerciais) {

@@ -77,7 +77,48 @@ export const Config = {
   },
 }
 
+export const OrigensMapeamentoOptions = [
+  'Google Maps',
+  'Instagram',
+  'Indicação',
+  'Lista Fria',
+  'Site / Pesquisa Google',
+  'LinkedIn',
+  'Evento / Feira',
+  'Outro',
+]
+
+export const FormasContatoEntradaOptions = [
+  'Cold Call',
+  'Mensagem',
+  'Presencialmente',
+  'E-mail',
+]
+
+export const FormasProspeccaoDiagnosticoOptions = [
+  'Cold Call',
+  'Presencial',
+  'Mensagem',
+]
+
+export const CanaisMensagemOptions = [
+  'WhatsApp',
+  'Instagram',
+  'LinkedIn',
+  'E-mail',
+  'Outro',
+]
+
+export const FormatosConfirmacaoOptions = ['WhatsApp', 'Ligação']
+
+export const ModalidadesProjetoOptions = [
+  { value: 'Presencial', label: 'Presencial' },
+  { value: 'Online', label: 'Online' },
+  { value: 'Hibrido', label: 'Híbrido' },
+]
+
 export const NEGOCIO_PERDIDO_INTERACAO_PREFIX = 'Negocio marcada como perdida. Motivo: '
+export const LEAD_DESQUALIFICADO_INTERACAO_PREFIX = 'Lead desqualificado no funil. Motivo: '
 
 export const EtapasFunilDefault = [
   { nome: 'Mapeamento', ordem: 1 },
@@ -202,4 +243,30 @@ export const ErrorMessages = {
   arquivoNotFound: 'Arquivo não encontrado',
   invalidArquivoId: 'ID do arquivo inválido',
   arquivoEntidadeInvalid: 'Entidade vinculada ao arquivo é inválida',
+  empresaRequired: 'Nome da empresa é obrigatório',
+  cidadeEstadoRequired: 'Cidade e estado são obrigatórios',
+  cidadeEstadoInvalid: 'Cidade ou estado inválidos',
+  origemMapeamentoRequired: 'Origem do mapeamento é obrigatória',
+  nichoRequired: 'Nicho é obrigatório',
+  nichoNotFound: 'Nicho não encontrado ou inativo. Solicite ao administrador o cadastro.',
+  invalidNichoId: 'ID do nicho inválido',
+  nichoNomeRequired: 'Nome do nicho é obrigatório',
+  nichoNomeInUse: 'Nicho já cadastrado',
+  nichoInUse: 'Nicho vinculado a leads e não pode ser excluído',
+  googleMapsUrlInvalid: 'Link do Google Maps inválido',
+  avaliacaoNotaInvalid: 'Nota de avaliação no Google deve estar entre 0 e 5',
+  contatosRequired: 'Informe pelo menos um nome de lead com telefone ou WhatsApp',
+  contatoNomeRequired: 'Todo contato precisa ter um nome',
+  contatoCanalRequired: 'Todo contato precisa ter pelo menos um telefone ou WhatsApp',
+  formaContatoEntradaRequired: 'Informe de qual forma entrou em contato',
+  canalMensagemRequired: 'Informe o canal da mensagem utilizada',
+  motivoRetornoRequired: 'Informe o motivo para retornar o lead para Mapeamento',
+  transicaoEntradaContatoRestrita: 'Na etapa Entrada de Contato só é permitido avançar para Diagnóstico, voltar para Mapeamento (com motivo) ou perder o lead.',
+  diagnosticoContatosRequired: 'Selecione pelo menos um lead participante do diagnóstico',
+  diagnosticoProspeccaoRequired: 'Informe a forma de prospecção utilizada',
+  diagnosticoContatoConfirmacaoRequired: 'Informe o contato para relembrar o lead',
+  diagnosticoFormatoConfirmacaoRequired: 'Informe o formato de confirmação (WhatsApp ou Ligação)',
+  diagnosticoCenarioRequired: 'Informe o cenário da empresa',
+  posVendaCamposRequired: 'Informe valor acordado, macroárea, escopo e modalidade do projeto',
+  negocioApenasDiagnosticoParaProposta: 'Negócios só podem ser criados a partir de leads na etapa de Diagnóstico ou superior.',
 }

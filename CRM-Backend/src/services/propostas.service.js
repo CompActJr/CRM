@@ -1,7 +1,6 @@
 import { ErrorMessages } from '../config/constants.js'
 import { deletePrivateFile } from '../lib/localStorage.js'
 import prisma from '../lib/prisma.js'
-import { TransactionOptions } from '../lib/transaction.js'
 import { parseValorEstimado } from '../utils/currency.js'
 import { parseDateInput } from '../utils/date.js'
 import {

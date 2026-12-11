@@ -4,11 +4,14 @@ import {
   Check,
   ChevronRight,
   Download,
+  Edit,
+  Eye,
   FileText,
   RotateCcw,
   Trophy,
   XCircle,
 } from 'lucide-react'
+import { LeadVisaoGeral, NegocioVisaoGeral } from '../components/common/VisaoGeralSections'
 import PainelInteracoes from '../components/interacoes/PainelInteracoes'
 import PainelPropostas from '../components/propostas/PainelPropostas'
 import PainelTarefas from '../components/tarefas/PainelTarefas'
@@ -16,6 +19,7 @@ import PainelTimeline from '../components/timeline/PainelTimeline'
 import ModalGanharLead from '../components/negocios/ModalGanharLead'
 import ModalMarcarPerdida from '../components/negocios/ModalMarcarPerdida'
 import ModalMudancaEtapaFunil from '../components/negocios/ModalMudancaEtapaFunil'
+import PainelContrato from '../components/negocios/PainelContrato'
 import Header from '../components/layout/Header'
 import { fetchPropostasByNegocio, downloadPropostaPdf } from '../services/propostasService'
 import { fetchNegocioById, updateNegocio } from '../services/negociosService'
@@ -31,8 +35,15 @@ import {
 } from '../utils/funilDrag'
 
 
-function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', currentUser }) {
-  const [activeTab, setActiveTab] = useState(initialTab)
+function NegocioDetails({
+  setScreen,
+  negocioId,
+  initialTab = 'overview',
+  currentUser,
+  onEditNegocio,
+  onViewLead,
+}) {
+  const [activeTab, setActiveTab] = useState(initialTab || 'overview')
   const [negocio, setNegocio] = useState(null)
   const [etapas, setEtapas] = useState([])
   const [propostas, setPropostas] = useState([])
@@ -77,7 +88,7 @@ function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', current
   }, [loadNegocio])
 
   useEffect(() => {
-    setActiveTab(initialTab)
+    setActiveTab(initialTab || 'overview')
   }, [negocioId, initialTab])
 
   const propostaRecente = propostas[0] ?? null
@@ -115,7 +126,7 @@ function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', current
 
   const handleAvancarPara = (targetEtapa) => {
     if (!targetEtapa || !negocio) return
-    if (isEmProposta && (isEtapaVendida(targetEtapa.nome) || targetEtapa.ordem === 6)) {
+    if (!isNegocioPerdido && (isEtapaVendida(targetEtapa.nome) || targetEtapa.ordem === 6)) {
       setStageError('')
       setShowGanharModal(true)
       return
@@ -128,6 +139,8 @@ function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', current
     setMudancaEtapaModal({
       etapaOrigem: isNegocioPerdido ? 'Negócio perdido' : currentEtapa?.nome || 'Etapa anterior',
       etapaDestino: targetEtapa.nome,
+      etapaOrigemOrdem: isNegocioPerdido ? 0 : currentOrdem,
+      etapaDestinoOrdem: targetEtapa.ordem,
       etapaFunilId: targetEtapa.id,
     })
   }
@@ -143,11 +156,13 @@ function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', current
     setMudancaEtapaModal({
       etapaOrigem: 'Negócio perdido',
       etapaDestino: primeiraEtapa.nome,
+      etapaOrigemOrdem: 0,
+      etapaDestinoOrdem: primeiraEtapa.ordem,
       etapaFunilId: primeiraEtapa.id,
     })
   }
 
-  const handleConfirmMudancaEtapa = async (interacao, registrarHistoricoEtapa) => {
+  const handleConfirmMudancaEtapa = async (interacao, registrarHistoricoEtapa, extraPayload = {}) => {
     if (!mudancaEtapaModal || !negocio) return
     setActionLoading(true)
     setStageError('')
@@ -156,6 +171,9 @@ function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', current
         negocio.id,
         {
           ...buildUpdatePayload(negocio, mudancaEtapaModal.etapaFunilId),
+          ...(extraPayload.comentariosNegociacao !== undefined
+            ? { comentariosNegociacao: extraPayload.comentariosNegociacao }
+            : {}),
           registrarHistoricoEtapa,
         }
       )
@@ -231,6 +249,30 @@ function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', current
   return (
     <>
       <Header title="Detalhes do Negócio" subtitle="Acompanhe evolução comercial, histórico e documentos" />
+
+      <div className="leadActionBar">
+        {onViewLead && negocio.leadId && (
+          <button
+            type="button"
+            className="secondaryBtn"
+            onClick={() => onViewLead(negocio.leadId)}
+          >
+            <Eye size={18} />
+            Ver Empresa / Lead
+          </button>
+        )}
+        {onEditNegocio && (
+          <button
+            type="button"
+            className="secondaryBtn"
+            onClick={() => onEditNegocio(negocio.id)}
+            style={{ marginLeft: 'auto' }}
+          >
+            <Edit size={18} />
+            Editar Negócio
+          </button>
+        )}
+      </div>
 
       {/* Controle de Etapas do Funil */}
       <section className="leadStagePanel">
@@ -369,21 +411,9 @@ function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', current
             <div>
               <strong>Responsáveis</strong>
               {negocio.responsaveis && negocio.responsaveis.length > 0 ? (
-                <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px' }}>
+                <div className="leadSummaryTags">
                   {negocio.responsaveis.map((resp) => (
-                    <span
-                      key={resp.id}
-                      style={{
-                        background: '#eff6ff',
-                        color: '#1d4ed8',
-                        padding: '2px 8px',
-                        borderRadius: '12px',
-                        fontSize: '12px',
-                        fontWeight: 600,
-                        maxWidth: '100%',
-                        wordBreak: 'break-word',
-                      }}
-                    >
+                    <span key={resp.id} className="tag admin">
                       {resp.nome}
                     </span>
                   ))}
@@ -402,19 +432,69 @@ function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', current
             </div>
 
             <div>
-
               <strong>Valor</strong>
-
               <p>{negocio.valor}</p>
-
             </div>
 
+            {negocio.possivelDataInicio && (
+              <div>
+                <strong>Possível data de início</strong>
+                <p>{negocio.possivelDataInicio}</p>
+              </div>
+            )}
+
+            {negocio.faixaInvestimento && (
+              <div>
+                <strong>Faixa de investimento</strong>
+                <p>{negocio.faixaInvestimento}</p>
+              </div>
+            )}
+
+            {negocio.comentariosNegociacao && (
+              <div>
+                <strong>Comentários (Negociação)</strong>
+                <p>{negocio.comentariosNegociacao}</p>
+              </div>
+            )}
+
+            {negocio.valorAcordadoFormatado && (
+              <div>
+                <strong>Valor acordado</strong>
+                <p>{negocio.valorAcordadoFormatado}</p>
+              </div>
+            )}
+
+            {negocio.macroarea && (
+              <div>
+                <strong>Macroárea</strong>
+                <p>{negocio.macroarea}</p>
+              </div>
+            )}
+
+            {negocio.modalidadeProjetoLabel && (
+              <div>
+                <strong>Modalidade do projeto</strong>
+                <p>{negocio.modalidadeProjetoLabel}</p>
+              </div>
+            )}
+
+            {negocio.escopoProjeto && (
+              <div>
+                <strong>Escopo do projeto</strong>
+                <p>{negocio.escopoProjeto}</p>
+              </div>
+            )}
+
+            {negocio.perfilLead && (
+              <div>
+                <strong>Perfil do lead</strong>
+                <p>{negocio.perfilLead}</p>
+              </div>
+            )}
+
             <div>
-
               <strong>Data de criação</strong>
-
               <p>{negocio.dataCriacao}</p>
-
             </div>
 
             {negocio.motivoPerda && (
@@ -454,38 +534,83 @@ function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', current
         <section className="leadWorkspaceCard">
 
           <div className="leadTabs">
-
-            <button className={activeTab === 'timeline' ? 'leadTab active' : 'leadTab'} onClick={() => setActiveTab('timeline')}>
-
+            <button
+              type="button"
+              className={activeTab === 'overview' ? 'leadTab active' : 'leadTab'}
+              onClick={() => setActiveTab('overview')}
+            >
+              Visão Geral
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'contract' ? 'leadTab active' : 'leadTab'}
+              onClick={() => setActiveTab('contract')}
+            >
+              Contrato
+              {(negocio.contratos?.length ?? 0) > 0 && (
+                <span className="leadTabCount">{negocio.contratos.length}</span>
+              )}
+            </button>
+            <button
+              type="button"
+              className={activeTab === 'timeline' ? 'leadTab active' : 'leadTab'}
+              onClick={() => setActiveTab('timeline')}
+            >
               Histórico
-
             </button>
-
-            <button className={activeTab === 'interacoes' ? 'leadTab active' : 'leadTab'} onClick={() => setActiveTab('interacoes')}>
-
+            <button
+              type="button"
+              className={activeTab === 'interacoes' ? 'leadTab active' : 'leadTab'}
+              onClick={() => setActiveTab('interacoes')}
+            >
               Interações
-
             </button>
-
-            <button className={activeTab === 'tarefas' ? 'leadTab active' : 'leadTab'} onClick={() => setActiveTab('tarefas')}>
-
+            <button
+              type="button"
+              className={activeTab === 'tarefas' ? 'leadTab active' : 'leadTab'}
+              onClick={() => setActiveTab('tarefas')}
+            >
               Tarefas
-
             </button>
-
-            <button className={activeTab === 'proposals' ? 'leadTab active' : 'leadTab'} onClick={() => setActiveTab('proposals')}>
-
+            <button
+              type="button"
+              className={activeTab === 'proposals' ? 'leadTab active' : 'leadTab'}
+              onClick={() => setActiveTab('proposals')}
+            >
               Propostas
-
             </button>
-
-            <button className={activeTab === 'documents' ? 'leadTab active' : 'leadTab'} onClick={() => setActiveTab('documents')}>
-
+            <button
+              type="button"
+              className={activeTab === 'documents' ? 'leadTab active' : 'leadTab'}
+              onClick={() => setActiveTab('documents')}
+            >
               Documentos
-
             </button>
-
           </div>
+
+          {activeTab === 'overview' && (
+            <div className="leadTabContent">
+              <NegocioVisaoGeral
+                negocio={negocio}
+                onOpenContratoTab={() => setActiveTab('contract')}
+              />
+              <LeadVisaoGeral
+                lead={negocio.leadDetalhes}
+                onViewLead={onViewLead}
+                hideLinkedNegocios
+              />
+            </div>
+          )}
+
+          {activeTab === 'contract' && (
+            <PainelContrato
+              negocio={negocio}
+              propostas={propostas}
+              currentUser={currentUser}
+              onContratoChange={loadNegocio}
+              onGoToTab={setActiveTab}
+            />
+          )}
 
 
 
@@ -596,9 +721,7 @@ function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', current
                       <li>Responsável: {propostaRecente.responsavel ?? negocio.responsavel}</li>
 
                       <li>Etapa do negócio: {negocio.etapa}</li>
-
                     </ul>
-
                   </div>
 
                 </div>
@@ -626,6 +749,8 @@ function NegocioDetails({ setScreen, negocioId, initialTab = 'timeline', current
           tituloNegocio={negocio.titulo}
           etapaOrigem={mudancaEtapaModal.etapaOrigem}
           etapaDestino={mudancaEtapaModal.etapaDestino}
+          etapaOrigemOrdem={mudancaEtapaModal.etapaOrigemOrdem}
+          etapaDestinoOrdem={mudancaEtapaModal.etapaDestinoOrdem}
           isLead={false}
           allowHistoryCorrection
           onClose={() => setMudancaEtapaModal(null)}

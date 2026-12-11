@@ -4,6 +4,7 @@ export const reescreverHistoricoComoEtapaAtual = async ({
   entidadeId,
   etapaFunilId,
   dataCriacao,
+  meta = {},
 }) => {
   const whereEntidade = { [chaveEntidade]: entidadeId }
   const historicos = await delegate.findMany({
@@ -58,6 +59,10 @@ export const reescreverHistoricoComoEtapaAtual = async ({
         [chaveEntidade]: entidadeId,
         etapaFunilId,
         entradaEm: dataEntradaAtual,
+        ...(meta.motivoRetorno ? { motivoRetorno: meta.motivoRetorno } : {}),
+        ...(meta.formaContato ? { formaContato: meta.formaContato } : {}),
+        ...(meta.canalMensagem ? { canalMensagem: meta.canalMensagem } : {}),
+        ...(meta.usuarioId ? { usuarioId: meta.usuarioId } : {}),
       },
     })
   }

@@ -79,11 +79,25 @@ function FunilCardArrastavel({
               </div>
             )}
             {isLead && (
-              <div style={{ marginBottom: '6px' }}>
+              <div className="funilCardBadgesRow">
                 <span className="tag admin" style={{ fontSize: '11px', padding: '2px 8px' }}>
                   Lead
                 </span>
+                {negocio.semRetornoContato && (
+                  <span
+                    className="tag task"
+                    style={{ fontSize: '11px', padding: '2px 8px' }}
+                    title="Sem retorno — pode ser prospectado por outro membro"
+                  >
+                    Sem retorno
+                  </span>
+                )}
               </div>
+            )}
+            {isLead && negocio.etapaOrdem === 2 && (
+              <p className="funilCadenceHint">
+                Parado há {negocio.diasNaEtapa ?? 0}d · Ver fluxo de cadência
+              </p>
             )}
             <h3>{displayTitle}</h3>
             {negocio.empresa && negocio.lead && negocio.empresa !== negocio.lead && (
