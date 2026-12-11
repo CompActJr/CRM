@@ -11,11 +11,12 @@ Este projeto tem como base o CRM acadêmico criado originalmente por **Pablo Ant
 
 A partir dessa base inicial, **esta versão mantida pela CompAct Jr** evoluiu para uma arquitetura self-hosted consideravelmente mais complexa e robusta, incorporando:
 - Stack containerizada completa com **Docker Compose**, **Nginx** e **Caddy** (HTTPS/TLS automático).
-- Autenticação via **JWT em cookies `HttpOnly`**, controle de perfil (`Administrador` / `Usuario`) e armazenamento local persistente para avatares públicos e arquivos privados autenticados.
-- Funil unificado de **Leads e Negócios** com histórico auditável de etapas e responsáveis, motivos de perda, reativação e arraste para descarte.
+- Autenticação via **JWT em cookies `HttpOnly`**, controle de perfil (`Administrador` / `Usuario`) e armazenamento local persistente para avatares públicos e arquivos privados autenticados (propostas e contratos).
+- Funil híbrido de **Leads e Negócios** (`Mapeamento` → `Entrada de Contato` → `Diagnóstico` → `Proposta` → `Negociação` → `Pós Venda`), com histórico auditável de etapas e responsáveis, motivos de perda/desqualificação cadastráveis, tag `Sem retorno`, alerta de cadência, gestão de nichos com sinônimos e visualização dedicada de **Contrato**.
+- Importação de leads em `.xlsx` / `.csv` com planilha-modelo atualizada e validação por cidade/UF e nicho.
 - **Módulo de Metas Comerciais** com sincronização automática do **Termômetro MEJ (Portal Brasil Júnior)** via **Playwright + Chromium**.
 - **Jobs agendados (`node-cron`)** para sincronização periódica e envio de **resumo diário no Telegram**.
-- **Relatórios gerenciais e propostas** com exportação em **PDF** e **Excel**, além de scripts de backup automatizado (`pg_dump` + `uploads` + `rclone`) e migração a partir do Supabase.
+- **Relatórios gerenciais e propostas** (conversão por origem e canal de prospecção, desqualificações, gargalos por etapa, perdas e metas) com exportação em **PDF** e **Excel**, além de backup automatizado e migração a partir do Supabase.
 
 ---
 
@@ -106,6 +107,33 @@ Cliente (Browser)
 
 ---
 
+## Regras de negócio e fluxos do sistema
+
+### Funil comercial híbrido (Leads → Negócios)
+1. **Etapas de Lead (`1` a `3`):** `Mapeamento` → `Entrada de Contato` → `Diagnóstico`.
+   - Ao avançar para **Entrada de Contato**, registra-se a forma de contato (`Cold Call`, `Mensagem` com canal, `Presencialmente` ou `E-mail`).
+   - Em **Entrada de Contato**, é exibido o aviso de tempo parado no fluxo de cadência, é possível marcar a tag **Sem retorno** (sinalizando disponibilidade de prospecção para toda a equipe) e voltar para **Mapeamento** mediante motivo obrigatório.
+   - Ao avançar para **Diagnóstico**, são vinculados os contatos participantes, forma de prospecção, contato/formato de confirmação (`WhatsApp` ou `Ligação`) e cenário da empresa.
+2. **Etapas de Negócio (`4` a `6`):** `Proposta` → `Negociação` → `Pós Venda`.
+   - Um **Negócio** só pode ser criado a partir de leads que já estejam em **Diagnóstico** (ou superior), entrando inicialmente na etapa de **Proposta** (com valor estimado, possível data de início e faixa de investimento).
+   - Em **Pós Venda**, o modal de fechamento solicita valor acordado, modalidade (`Presencial`, `Online` ou `Híbrido`), macroárea, escopo, perfil do lead e permite **anexar o contrato** imediatamente.
+3. **Desqualificação e Perda:** Leads podem ser desqualificados (status `Inativo`) e negócios podem ser marcados como perdidos em qualquer etapa anterior a `Pós Venda`, sempre selecionando um **Motivo de perda**.
+4. **Visão Geral e Aba Contrato:** Os detalhes de Leads e Negócios possuem a aba padrão **Visão Geral** com todos os campos de mapeamento e funil, e nos detalhes do negócio há a aba **Contrato** com visualização embutida (PDF/imagens/TXT), histórico de versões e propostas vinculadas.
+
+### Cadastros administrativos (perfil `Administrador`)
+- **Nichos:** cadastro gerenciável com suporte a sinônimos para evitar segmentos duplicados/variantes no cadastro de leads.
+- **Cargos e Motivos de perda:** gerenciáveis diretamente pela interface por administradores.
+- **Localidades:** validação padronizada de cidade/UF com extração assistida via link do Google Maps.
+
+### Importação de planilhas de Leads (`.xlsx` e `.csv`)
+- Na tela **Leads → Importar planilha**, use o botão **Baixar modelo** para obter a planilha no formato oficial, escolhendo entre os modos `upsert` (criar ou atualizar), `create_only` (somente novos) ou `update_only` (somente atualizar existentes).
+- **Colunas suportadas:** `empresa`, `nome` *(obrigatória)*, `telefone`, `email`, `cidade`, `estado` *(UF)*, `origem_mapeamento`, `nicho`, `google_maps_url`, `anos_mercado`, `avaliacao_google_nota`, `avaliacao_google_destaque`, `horario_funcionamento`, `site_instagram`, `status`, `data_cadastro`, `responsavel` *(nome ou e-mail do usuário)* e `observacoes`.
+
+### Relatórios gerenciais
+- Exportação em **PDF** e **Excel**, cobrindo indicadores comerciais, perdas e desqualificações por período/motivo/etapa, análise de gargalos e tempo por lead/negócio, conversão por origem do mapeamento, conversão por canal de prospecção (Entrada de Contato e Diagnóstico), metas e Termômetro MEJ.
+
+---
+
 ## Como rodar o projeto localmente
 
 ### Opção 1: Docker Compose (recomendada)
@@ -121,6 +149,7 @@ Subir toda a stack (PostgreSQL + API + Frontend) com um comando, a partir da rai
 2. Ajuste no `.env` pelo menos as variáveis obrigatórias para uso local:
    - `POSTGRES_PASSWORD`: senha do banco local.
    - `JWT_SECRET`: chave secreta (gere com `openssl rand -hex 32`).
+   - `DOMAIN=localhost`: necessário manter definido no `.env` por causa da validação da variável no serviço `caddy` do `docker-compose.yml`.
    - `FRONTEND_BIND=8080` (para expor na máquina local) e `CORS_ORIGIN=http://localhost:8080`.
 
 3. Construa e suba os containers:
@@ -237,13 +266,17 @@ Antes de qualquer alteração estrutural em produção, gere um backup preventiv
      docker compose --profile https up -d --build
      ```
 
-3. Acompanhe os logs e valide o healthcheck após o rebuild:
+3. Acompanhe os logs, valide o healthcheck após o rebuild e recarregue o navegador com cache limpo (`Ctrl+Shift+R`):
    ```bash
+   docker compose ps
    docker compose logs -f api frontend
    curl -fsS http://localhost:8080/api/health
    ```
 
-> **Dica:** variáveis `VITE_*` (como `VITE_API_URL`) são embutidas no bundle durante o `npm run build` dentro do Dockerfile do frontend. Se alterar `VITE_API_URL` no `.env`, é obrigatório rodar `docker compose up -d --build frontend`.
+> **Dicas importantes:**
+> - Rodar apenas `docker compose build` gera novas imagens mas **não** substitui os containers que já estão no ar; use sempre `up -d --build` (ou `--force-recreate`).
+> - O [nginx.conf](./CRM-Frontend/nginx.conf) não envia `Cache-Control: no-cache` para `/index.html`, então após atualizar o frontend faça um hard refresh (`Ctrl+Shift+R`) ou teste em aba anônima se a interface antiga persistir.
+> - Variáveis `VITE_*` (como `VITE_API_URL`) são embutidas no bundle durante o `npm run build` dentro do Dockerfile do frontend. Se alterar `VITE_API_URL` no `.env`, é obrigatório rodar `docker compose up -d --build frontend`.
 
 ### Quando está rodando localmente (fora do Docker)
 
